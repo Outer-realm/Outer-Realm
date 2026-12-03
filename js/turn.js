@@ -37,7 +37,7 @@ function bookkeeperSpec(c, hasCheck) {
     hasCheck ? '' : `"check": ONLY when the scene ENDS on one of these two things; otherwise leave it out. (a) A person or creature attacks ${c.character.name} and the blow has not landed yet: {"kind":"defense","stat":"DEX","dc":13,"reason":"<who attacks and with what, under 12 words, e.g. the bandit's axe swing>","enemy_damage":"<dice, e.g. d8+1>","damage":"<the player's weapon die>"} (dc = enemy Defense + 2: minion 12, soldier 15, elite 18). Weather, terrain and events are never an attacker. (b) RARELY: something ${c.character.name} might or might not notice, hear, recall or resist without choosing to act (a hidden watcher, a faint sound, a poison, a wave of fear): {"kind":"passive","stat":"WIS","dc":14,"reason":"<what the roll is for, under 12 words, e.g. notice the figure watching from the stands>"}. Never use "check" for something the player chose to do, and never copy scene text into "reason".`,
     hasCheck || c.enc ? '' : '"encounter": {"kind":"fight","title":"<3-5 words, e.g. Troll ambush>","foes":["<each enemy>"]} ONLY when a fight breaks out in this scene. ANY violence is "fight": a brawl, a duel, an ambush, a monster, a siege, a skirmish — never anything else. "contest" is ONLY for a scored sport or a race that starts now (a match, a horse race, a chase across rooftops), never for a battle. Leave it out otherwise, and leave "check" out when you include it.',
     '"ep_gain": 1 minor challenge, 2 real challenge, 3-5 major victory overcome in THIS scene.',
-    '"level_up": true only at a major story milestone: an act ending or a real turning point, never mid-fight and never twice in one act. The campaign arc names the level each act runs to.',
+    '"level_up": true only when a scene has earned a level: a win, a discovery, an act ending or a real turning point. Never mid-fight and never two scenes running. The campaign arc names the band of levels this act may reach — go on up through it, stop at its top.',
     '"people": [{"name":"","text":"one sentence: who they are and what the player knows","where":"place","feel":"how they feel about the player: devoted, friendly, neutral, wary or hostile","sex":"male, female or unknown","age":0,"look":"short physical description if the scene shows one (age, build, hair, clothes)"}] for every NAMED character who appears or is mentioned (not the player, not party companions). Include known people again only if something new was learned. "age" is their number of years ONLY when the scene states it; otherwise leave it out.',
     '"codex": [{"name":"","kind":"place|creature|lore|item","text":"one sentence"}] for notable places, creatures, lore or items the player learned about (not people).',
     '"handout": {"title":"","kind":"note|letter|poster|page","text":"the exact words"} if the player received or read a written document.',
@@ -351,7 +351,10 @@ function applyState(c, msg, st) {
   if (c.memory.length > 60) c.memory = c.memory.slice(-60);
   if (st.level_up === true && !c.levelPending) {
     /* one level per act of the campaign arc, so a long game cannot race ahead of its own story */
-    if (typeof arcLevelAllowed === 'function' && !arcLevelAllowed(c)) notes.push({ t: 'This act has already given its level — no second one', k: 'muted' });
+    if (typeof arcLevelAllowed === 'function' && !arcLevelAllowed(c)) {
+      const why = typeof arcLevelWhy === 'function' ? arcLevelWhy(c) : '';
+      notes.push({ t: `No level-up this scene — ${why || 'not yet'}`, k: '' });
+    }
     else {
       if (typeof arcLevelTaken === 'function') arcLevelTaken(c);
       c.levelPending = true; notes.push({ t:'Level up ready!', k:'gold' }); if (isMP(c)) c.players.forEach(p => { if (p !== c.character) p.lvlQueue = true; });

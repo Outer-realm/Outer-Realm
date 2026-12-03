@@ -39,10 +39,13 @@ function arcPrompt(c) {
   const band = p.band; const level = p.level;
   if (p.finished) return [`CAMPAIGN ARC: all ${p.acts.length} acts are complete (the arc runs levels 1-${ARC_MAX_LEVEL}). Play the ending: gather the threads, let what the player built decide how it closes, and stop rather than opening a new act.`].join('\n');
   const left = arcLeft(c, p);
+  const room = Math.max(0, band.to - level);
   const lines = [
     `CAMPAIGN ARC (hidden): the campaign is a ${p.acts.length}-act story running from level 1 to ${ARC_MAX_LEVEL}. This act owns levels ${band.from}-${band.to}; the player is level ${level}.`,
     `Steer this act toward its crisis as the player works through it${left.length ? ` (${left.length} beat${left.length === 1 ? '' : 's'} still to come)` : ' (its beats are done)'}, and let the act end around level ${band.to}.`,
-    `LEVEL PACING: raise "level_up" at the act's end or at a major turning point inside it, never twice in one act and never in the middle of a fight. Never hand out a level just because the player asked.`
+    room > 0
+      ? `LEVEL PACING: this act carries the player from level ${band.from} to ${band.to} — room for ${room} more level${room === 1 ? '' : 's'} in it. Raise "level_up" when a win, a discovery or a costly scene has earned it, at most one every few scenes and never in the middle of a fight. At level ${band.to} stop: the rest of the climb belongs to the act that follows. Never hand out a level just because the player asked.`
+      : `LEVEL PACING: this act's band is full at level ${band.to}. Give no more level-ups until the story opens the next act; keep the dangers and the opposition matched to the player instead.`
   ];
   if (level > band.to + 1) lines.push(`The player is ahead of this act's band (level ${level} in a ${band.from}-${band.to} act): make the opposition and the stakes match, do not rush the act.`);
   if (p.band.from > level + 2) lines.push(`The player is behind this act's band: give them ground to win, so a level-up lands before the band tops out.`);
@@ -51,15 +54,39 @@ function arcPrompt(c) {
 /* the bookkeeper's one-line version, so it knows when to set level_up */
 function arcBookkeepLine(c) {
   const p = arcPlan(c); if (!p || p.finished) return '';
-  return `LEVEL TARGET: this act (${p.act.title || 'act ' + (p.i + 1)}) runs levels ${p.band.from}-${p.band.to} and the player is level ${p.level}. Set "level_up": true only if this scene ends the act or is a major turning point in it, and never mid-fight.`;
+  const room = Math.max(0, p.band.to - p.level);
+  return `LEVEL TARGET: this act (${p.act.title || 'act ' + (p.i + 1)}) runs levels ${p.band.from}-${p.band.to} and the player is level ${p.level}${room > 0 ? `, with room for ${room} more in it` : ' — the band is full, so no level-ups until the next act'}. Set "level_up": true only when this scene has earned it, never twice in a row and never mid-fight.`;
 }
-/* one level per act: the GM cannot hand out a second inside the same act */
-function arcLevelAllowed(c) {
-  const p = arcPlan(c); if (!p) return true;
-  return !arr(c.luActs).includes(num(c.rmAct));
+/* ---------- level pacing inside an act ----------
+   An act's band is the limit, not a single level: a 6-10 act can carry the player
+   from 6 up to 10, one level at a time and never two in the same breath. The gap
+   stops a burst of level-ups in one scene; the band top stops the act overshooting
+   into the next act's levels. */
+const ARC_LU_GAP = 3;                       // scenes between level-ups inside an act
+function arcLevelRoom(c) {
+  const p = arcPlan(c); if (!p) return Infinity;
+  return Math.max(0, p.band.to - p.level);
 }
-function arcLevelTaken(c) {
-  c.luActs = arr(c.luActs); const i = num(c.rmAct); if (!c.luActs.includes(i)) c.luActs.push(i);
+function arcLevelGap(c) {
+  const p = arcPlan(c); if (!p) return 0;
+  const log = arr(c.luLog).filter(x => x && typeof x === 'object' && num(x.act) === num(c.rmAct));
+  const at = log.length ? num(log[log.length - 1].at) : null;
+  if (at == null) return 0;
+  return Math.max(0, ARC_LU_GAP - (arr(c.messages).length - at));
+}
+function arcLevelWhy(c) {
+  const p = arcPlan(c); if (!p) return '';
+  if (arcLevelRoom(c) <= 0) return `this act's band ends at level ${p.band.to} and the player is already there`;
+  const gap = arcLevelGap(c);
+  if (gap > 0) return `too soon after the last level (${gap} more scene${gap === 1 ? '' : 's'} in this act first)`;
+  return '';
+}
+function arcLevelAllowed(c) { return !arcLevelWhy(c); }
+function arcLevelTaken(c) { arcLevelLogged(c, num(c.rmAct)); }
+function arcLevelLogged(c, actIndex) {
+  c.luLog = arr(c.luLog).filter(x => x && typeof x === 'object');
+  c.luLog.push({ act: clamp(num(actIndex), 0, 99), at: arr(c.messages).length, level: num(c.character?.level) || 1 });
+  if (c.luLog.length > 60) c.luLog = c.luLog.slice(-60);
 }
 /* an act closed below its level target: raise the level-up here, not never */
 function arcActMilestone(c, actIndex) {
@@ -68,7 +95,7 @@ function arcActMilestone(c, actIndex) {
   if (p.level >= band.to) return null;
   if (c.levelPending) return null;
   c.levelPending = true;
-  c.luActs = arr(c.luActs); const idx = clamp(num(actIndex), 0, 99); if (!c.luActs.includes(idx)) c.luActs.push(idx);
+  arcLevelLogged(c, actIndex);
   return { t: `📜 Chapter complete at level ${p.level} — a level-up is waiting (the act runs to ${band.to})`, k: 'gold' };
 }
 const arcActLabel = b => `Lv ${b.from}–${b.to}`;
@@ -87,5 +114,5 @@ function arcHTML(c) {
         <div class="grow"><b>${esc(a.title || 'Act ' + (i + 1))}</b> <span class="pill">${arcActLabel(b)}</span>${done ? ' <span class="note good">done</span>' : on ? ' <span class="note">now</span>' : ''}
         ${a.goal ? `<div class="hint" style="margin:2px 0 0">${esc(a.goal)}</div>` : ''}${beats ? `<div class="hint" style="margin:2px 0 0">${got}/${beats} beats</div>` : ''}</div></div>`;
     }).join('')}
-    <p class="hint" style="margin-top:10px">${p.finished ? 'The arc is complete: the GM is steering toward the ending.' : `If this act closes below level ${p.band.to} the app raises a level-up by itself, so a forgetful model cannot leave the campaign under-levelled.`}</p></div>`;
+    <p class="hint" style="margin-top:10px">${p.finished ? 'The arc is complete: the GM is steering toward the ending.' : `This act can take the player from level ${p.band.from} to ${p.band.to} — ${Math.max(0, p.band.to - p.level)} left in it — paced a scene or two apart, and never past the band. If the act closes below level ${p.band.to} the app raises a level-up by itself, so a forgetful model cannot leave the campaign short.`}</p></div>`;
 }

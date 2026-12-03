@@ -473,7 +473,7 @@ SHOPS AND MONEY
 
 REWARDS
 - ep_gain: 1 minor challenge, 2 real challenge, 3-5 major victory. tp_gain only for big story moments (rare).
-- "level_up": true only at a story milestone: the end of a chapter or a major turning point. Never more than once per milestone, never mid-fight, and never because the player asked. The campaign arc says which levels each act owns: let an act end around the top of its band.
+- "level_up": true only at a story milestone: the end of a chapter or a major turning point. Never more than once per milestone, never mid-fight, and never because the player asked. The campaign arc names the band of levels this act owns: level the player up through that band as the act earns it, one at a time and a few scenes apart, stop at its top, and let the next act carry the climb on.
 
 LIVING WORLD
 - NPCs pursue their own goals, even off-screen. Bring back earlier places and people. Let time pass and the weather change. Follow the CAMPAIGN PLAN and THREATS but adapt to the player's choices.

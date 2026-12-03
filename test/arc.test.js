@@ -23,7 +23,7 @@ vm.runInContext(`
   const esc = s => String(s ?? '');
   ${parser}
   ${arcSrc}
-  ;globalThis.__arc = { arcBands, arcPlan, arcLeft, arcPrompt, arcBookkeepLine, arcActMilestone, arcLevelAllowed, arcLevelTaken, arcHTML, ARC_MAX_LEVEL };
+  ;globalThis.__arc = { arcBands, arcPlan, arcLeft, arcPrompt, arcBookkeepLine, arcActMilestone, arcLevelAllowed, arcLevelTaken, arcLevelRoom, arcLevelGap, arcLevelWhy, arcHTML, ARC_MAX_LEVEL, ARC_LU_GAP };
 `, ctx, { filename: 'arc.js' });
 const A = ctx.__arc;
 
@@ -97,20 +97,56 @@ const camp = (over = {}) => ({ roadmap: ROADMAP, rmAct: 1, rmDone: [], character
   is('and leaves no pending level', !!caught.levelPending, false);
 }
 
-/* ---------- one level per act ---------- */
+/* ---------- levels paced through the act's band ---------- */
+const scenes = (c, n) => { for (let i = 0; i < n; i++) c.messages.push({ id: 's' + i, role: 'gm' }); return c; };
 {
-  const c = camp({ rmAct: 1, character: { level: 7 } });
+  const c = scenes(camp({ rmAct: 1, character: { level: 7 }, messages: [] }), 4);
+  is('a 6-10 act at level 7 has room for three', A.arcLevelRoom(c), 3);
   is('the first level-up of an act is allowed', A.arcLevelAllowed(c), true);
+  is('and there is nothing to wait for', A.arcLevelGap(c), 0);
+
   A.arcLevelTaken(c);
-  is('the act is now spent', A.arcLevelAllowed(c), false);
-  is('the record names the act', c.luActs, [1]);
-  A.arcLevelTaken(c);
-  is('taking it twice does not duplicate the record', c.luActs, [1]);
-  is('the next act may level again', A.arcLevelAllowed(camp({ rmAct: 2, luActs: [1], character: { level: 8 } })), true);
-  is('no roadmap means no limit', A.arcLevelAllowed({ character: { level: 4 }, luActs: [0] }), true);
-  const closed = camp({ rmAct: 0, character: { level: 3 } });
+  is('the act can level again — not spent', A.arcLevelRoom(c), 3);
+  is('but not in the very next scene', A.arcLevelAllowed(c), false);
+  is('the refusal explains itself', /too soon/.test(A.arcLevelWhy(c)), true);
+  is('the record holds one level, with its act', [c.luLog.length, c.luLog[0].act, c.luLog[0].level], [1, 1, 7]);
+
+  scenes(c, A.ARC_LU_GAP - 1);
+  is('one scene short is still too soon', A.arcLevelAllowed(c), false);
+  scenes(c, 1);
+  is('a few scenes later it is allowed again', A.arcLevelAllowed(c), true);
+
+  const top = scenes(camp({ rmAct: 1, character: { level: 10 }, messages: [] }), 5);
+  is('at the top of the band there is no room', A.arcLevelRoom(top), 0);
+  is('and no level-up goes past the band', A.arcLevelAllowed(top), false);
+  is('the refusal names the band', /band ends at level 10/.test(A.arcLevelWhy(top)), true);
+
+  is('no roadmap means no limit', A.arcLevelAllowed({ character: { level: 4 }, messages: [] }), true);
+  is('a campaign with no roadmap has endless room', A.arcLevelRoom({ character: { level: 4 } }), Infinity);
+
+  const closed = camp({ rmAct: 0, character: { level: 3 }, messages: [] });
   A.arcActMilestone(closed, 0);
-  is('an act that closes itself records the level', closed.luActs, [0]);
+  is('an act that closes itself records the level', closed.luLog.map(x => x.act), [0]);
+}
+
+/* ---------- a four-act campaign really climbs to 20 ---------- */
+{
+  const c = { roadmap: ROADMAP, rmAct: 0, rmDone: [], character: { level: 1 }, messages: [], luLog: [] };
+  const seen = [];
+  for (let i = 0; i < 600 && num(c.character.level) < 20; i++) {
+    c.messages.push({ id: 't' + i, role: 'gm' });
+    if (A.arcLevelAllowed(c)) { c.character.level++; A.arcLevelTaken(c); seen.push([A.arcPlan(c).i, c.character.level]); }
+    const p = A.arcPlan(c);
+    if (!p.finished && A.arcLevelRoom(c) === 0) c.rmAct = p.i + 1;   // act's band full: on to the next act
+  }
+  function num(v) { return Number(v) || 0; }
+  is('the climb ends at level 20', c.character.level, 20);
+  is('every level from 2 to 20 was granted', seen.map(x => x[1]).join(','), Array.from({ length: 19 }, (_, i) => i + 2).join(','));
+  is('act 1 gave four levels (1→5)', seen.filter(x => x[0] === 0).length, 4);
+  is('act 2 gave five levels (5→10)', seen.filter(x => x[0] === 1).length, 5);
+  is('no level landed outside its act band', seen.every(([act, lvl]) => { const b = A.arcBands(4)[act]; return lvl >= b.from && lvl <= b.to; }), true);
+  const log = c.luLog.filter((x, i, a) => i && a[i - 1].act === x.act);
+  is('levels inside one act keep the gap', log.every((x, i, a) => i === 0 || x.at - a[i - 1].at >= A.ARC_LU_GAP), true);
 }
 
 /* ---------- the card ---------- */
