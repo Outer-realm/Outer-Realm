@@ -127,13 +127,27 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('so do dmd models', forgeModelDefaults('model_dmd2.safetensors').cfg, 1.5);
   const pony = forgeModelDefaults('ponyDiffusionV6XL.safetensors');
   is('Pony wants its high CFG', [pony.steps, pony.cfg], [25, 7]);
+  const pm = forgeModelDefaults('PornMaster-Pro-SDXL-V8-VAE.safetensors');
+  is('PornMaster gets the numbers that work in Forge itself', [pm.steps, pm.cfg, pm.sampler], [30, 5.7, 'DPM++ 2M SDE Karras']);
   const flux = forgeModelDefaults('flux1-dev.safetensors');
   is('Flux runs at CFG 1', [flux.steps, flux.cfg], [20, 1]);
   is('SD 1.5 realistic models get a milder CFG', forgeModelDefaults('Realistic_Vision_V5.1.safetensors').cfg, 5.5);
   is('a plain SDXL model gets the standard numbers', forgeModelDefaults('SDXL_base_1.0.safetensors').cfg, 6);
-  is('no model named falls back to the story model', forgeModelDefaults('').cfg, 6);
+  is('no model named falls back to the story model, numbers and all', forgeModelDefaults(''), pm);
   is('a model brings its own steps when the panel has none', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').steps, 6);
   is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
+}
+
+/* ---------- an adult model is not fought with its own negative ---------- */
+{
+  const adult = forgePaintBody(cfg({ model: 'PornMaster-Pro-SDXL-V8-VAE.safetensors [31ffa9f94d]' }), 'a woman standing in a bedroom');
+  is('an adult model gets no "no nudity" negative', /nsfw, child, teen/.test(adult.negative_prompt), false);
+  is('and is asked for an uncensored photo instead', /uncensored/.test(adult.prompt), true);
+  is('its own negative prompt is still sent', /daylight/.test(forgePaintBody(cfg({ model: 'PornMaster-Pro-SDXL-V8-VAE.safetensors', neg: 'daylight' }), 'p').negative_prompt), true);
+  const safePic = forgePaintBody(cfg({ model: 'BigLovePhoto5.safetensors [2779d9cf63]' }), 'a market');
+  is('a safe model still blocks nudity', /nsfw, child, teen/.test(safePic.negative_prompt), true);
+  is('with the candid photo tags', /candid photo/.test(safePic.prompt), true);
+  is('a story model that is adult is painted as adult', /nsfw, child, teen/.test(forgePaintBody(cfg({ model: '' }), 'p').negative_prompt), false);
 }
 
 /* ---------- prompts kept for later ---------- */

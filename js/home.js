@@ -175,7 +175,12 @@ function forgeCfg() {
   if (!FORGE_PAINT.cfg) {
     let saved = null;
     try { saved = JSON.parse(LS.get('iq.forgeCfg', '') || 'null'); } catch { saved = null; }
-    FORGE_PAINT.cfg = { ...forgePanelDefault(), ...(saved && typeof saved === 'object' ? saved : {}) };
+    const cfg = { ...forgePanelDefault(), ...(saved && typeof saved === 'object' ? saved : {}) };
+    /* A model the player has not tuned yet starts from the numbers that suit it, so a freshly
+       picked checkpoint is not painted with the previous model's steps and CFG. */
+    const key = String(cfg.model || '').trim();
+    if (key && !forgeTuningStore()[key]) Object.assign(cfg, forgeModelDefaults(key));
+    FORGE_PAINT.cfg = cfg;
   }
   return FORGE_PAINT.cfg;
 }

@@ -14,6 +14,9 @@ const POS_NSFW = 'uncensored, raw photo, realistic anatomy, detailed skin textur
 const NEG_QUALITY = '(worst quality, low quality, blurry:1.2), (bad anatomy, bad hands, fused fingers, extra fingers:1.1), deformed eyes, deformed face, watermark, text, signature';
 const SPEED_LORA = { xl: '<lora:dmd2_sdxl_4step_lora:1>', '15': '<lora:sdxl_lightning_4step_lora:1>' };
 const FORGE_FAST_MODEL = /lightning|turbo|hyper|dmd|lcm/i;
+/* an adult checkpoint, read from its file name, so the panel can paint it as what it is */
+const NSFW_NAME = /porn|nsfw|lust|xxx|hentai|sex|nude|naked|erot|lewd|adult|r18|18\+/i;
+const modelKind = m => NSFW_NAME.test(m) ? 'nsfw' : 'sfw';
 /* the standing additions from Settings → Images, on every picture */
 function picLook() { return String(S.settings.image.look || '').replace(/\s+/g, ' ').trim().slice(0, 300); }
 function picAvoid() { return String(S.settings.image.avoid || '').replace(/\s+/g, ' ').trim().slice(0, 400); }
@@ -30,6 +33,8 @@ const FORGE_MODEL_TUNING = [
   { re: /flux/i, steps: 20, cfg: 1, sampler: 'Euler' },
   { re: /lightning|turbo|hyper|dmd|lcm|sdxl[-_ ]?light/i, steps: 6, cfg: 1.5, sampler: 'DPM++ SDE Karras' },
   { re: /pony/i, steps: 25, cfg: 7, sampler: 'DPM++ 2M Karras' },
+  /* PornMaster's own numbers, the ones that paint properly in Forge's window */
+  { re: /porn.?master/i, steps: 30, cfg: 5.7, sampler: 'DPM++ 2M SDE Karras' },
   { re: /sd[-_ ]?1\.?5|sd15|v1-5|realistic[-_ ]?vision|epicrealism|dreamshaper(?!.*xl)/i, steps: 25, cfg: 5.5, sampler: 'DPM++ 2M Karras' },
   { re: /./, steps: 25, cfg: 6, sampler: 'DPM++ 2M Karras' }
 ];
@@ -69,9 +74,14 @@ function forgePaintBody(cfg, prompt) {
   const seed = String(c.seed ?? '').trim();
   const sampler = String(c.sampler || '').trim() || [P.sampler, P.scheduler].filter(Boolean).join(' ');
   const neg = String(c.neg || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  /* the model picked in the panel wins; otherwise the story's own picture model */
+  const model = chosen || picCheckpoint();
+  /* An adult checkpoint is asked for an adult picture and is NOT sent the "no nudity" negative:
+     prompt and negative pulling opposite ways is what turned those pictures into a flat coloured blob. */
+  const safe = modelKind(model) !== 'nsfw';
   const body = {
-    prompt: [forgeBodyPrompt(prompt), POS_SAFE].filter(Boolean).join(', '),
-    negative_prompt: forgeBodyNeg(neg, true),
+    prompt: [forgeBodyPrompt(prompt), safe ? POS_SAFE : POS_NSFW].filter(Boolean).join(', '),
+    negative_prompt: forgeBodyNeg(neg, safe),
     seed: /^\d{1,12}$/.test(seed) ? Number(seed) : d(999999),
     width: W, height: H,
     steps: clamp(Math.round(Number(c.steps) || P.steps), 1, 150),
@@ -88,8 +98,6 @@ function forgePaintBody(cfg, prompt) {
     hr_second_pass_steps: 0,
     hr_additional_modules: []
   };
-  /* the model picked in the panel wins; otherwise the story's own picture model */
-  const model = chosen || picCheckpoint();
   if (model) { body.override_settings = { sd_model_checkpoint: model }; body.override_settings_restore_afterwards = false; }
   return body;
 }
@@ -108,11 +116,9 @@ function draftPortraitHTML(D) {
    described in words, never by bare file name. An adventure only uses the adult checkpoint when it is rated
    M (Mature) AND nothing about the player character suggests they are under 16. Any single picture whose
    description mentions a child or teen goes to the safe model with sexual content blocked, whatever the rating. */
-const NSFW_NAME = /porn|nsfw|lust|xxx|hentai|sex|nude|naked|erot|lewd|adult|r18|18\+/i;
 /* Whether a picture may use the explicit model is decided in js/ageguard.js (AGE.imageAllowed),
    the same rule that decides what the story text may contain. */
 const SAFE_NEG = '(nsfw, nude, naked, explicit:1.3), (nudity, nipples, topless, lingerie, sexual:1.2)';
-const modelKind = m => NSFW_NAME.test(m) ? 'nsfw' : 'sfw';
 const BOTH_NAME = /big.?love|big.?asp|realvis.*lightning/i;
 function modelLabel(m) {
   if (!m) return 'Whatever Forge has loaded';
