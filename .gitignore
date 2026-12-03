@@ -10,3 +10,7 @@ Thumbs.db
 # Local Netlify folder
 .netlify
 .deploy-tmp/
+
+# the helper writes these next to itself - never commit them
+iq-restart-token.txt
+pictures/
