@@ -158,22 +158,86 @@ function discoverHTML() {
 /* 7860 is Forge itself; 7861 is the helper in front of it, so a saved helper address becomes the page behind it. */
 function forgeUiUrl() {
   const saved = String(LS.get('iq.forgeUi', '') || '').trim().replace(/\/+$/, '');
-  if (saved) return saved;
+  if (saved) return saved.replace(/^(https?:\/\/)?localhost/i, 'http://127.0.0.1');
   const helper = String(LS.get('iq.forgeUrl', '') || '').trim().replace(/\/+$/, '');
   const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?$/i.test(helper);
-  if (local) return helper.replace(/:7861$/, ':7860');
+  /* Forge listens on 127.0.0.1, so send the frame there directly: "localhost" can resolve to ::1 and hang */
+  if (local) return helper.replace(/^(https?:\/\/)?localhost/i, 'http://127.0.0.1').replace(/:7861$/, ':7860');
   return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
+}
+/* ---------- painting straight through the helper (works on a phone too) ---------- */
+const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '' };
+function forgePaintOutHTML() {
+  if (FORGE_PAINT.err) return `<p class="hint" style="color:var(--red);margin-top:10px">${esc(FORGE_PAINT.err)}</p>`;
+  if (FORGE_PAINT.busy) return `<div style="margin-top:12px"><div class="hpbar"><i style="width:${Math.round((FORGE_PAINT.pct || 0) * 100)}%"></i></div><p class="hint">${Math.round((FORGE_PAINT.pct || 0) * 100)}% — Forge is painting on your PC.</p></div>`;
+  if (FORGE_PAINT.img) return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px"><p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Save this picture</a></p></div>`;
+  return '';
+}
+function forgePaintHTML() {
+  return `<div class="card" id="forgePaintCard" style="max-width:760px;margin-top:16px">
+    <b>Paint a picture from here</b>
+    <p class="hint" style="color:var(--ink)">This asks Forge through the picture helper on your PC instead of embedding Forge's page, so it works on your phone too (over Tailscale) and even when Forge's own window is buried.</p>
+    <label class="f"><span>What should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
+    <div class="row wrap" style="gap:8px;align-items:center">
+      <select id="forgePaintShape" aria-label="Picture shape" style="width:auto">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${(S.forgePaintShape || 'portrait') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
+      ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
+      <span class="hint" style="margin:0">${esc(FORGE_PRESETS[forgePresetKey()]?.label?.split(' — ')[0] || 'Forge preset')}${picCheckpoint() ? ' · ' + esc(picCheckpoint().replace(/\.safetensors$/i, '').slice(0, 28)) : ''}</span>
+    </div>
+    <div id="forgePaintOut">${forgePaintOutHTML()}</div></div>`;
+}
+async function forgePaint() {
+  if (FORGE_PAINT.busy) return;
+  const prompt = String($('#forgePaintPrompt')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  if (!prompt) { toast('Say what the picture should show.'); return; }
+  const shape = $('#forgePaintShape')?.value || 'portrait';
+  S.forgePaintShape = shape;
+  const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
+  const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[shape] || [896, 1152];
+  const body = {
+    prompt: [forgeBodyPrompt(prompt), POS_SAFE].filter(Boolean).join(', '),
+    negative_prompt: forgeBodyNeg('', true), seed: d(999999), width: W, height: H,
+    steps: P.steps, cfg_scale: P.cfg, sampler_name: P.sampler, scheduler: P.scheduler,
+    batch_size: 1, n_iter: 1, send_images: true, save_images: false
+  };
+  const model = picCheckpoint();
+  if (model) { body.override_settings = { sd_model_checkpoint: model }; body.override_settings_restore_afterwards = false; }
+  FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt;
+  const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
+  redraw();
+  const poll = setInterval(async () => {
+    try {
+      const r = await fetch(forgeUrl() + '/sdapi/v1/progress?skip_current_image=true');
+      if (!r.ok) return;
+      FORGE_PAINT.pct = Number((await r.json()).progress) || 0;
+      const out = $('#forgePaintOut'); if (out) out.innerHTML = forgePaintOutHTML();
+    } catch {}
+  }, 1500);
+  try {
+    const r = await fetch(forgeUrl() + '/sdapi/v1/txt2img', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`Forge answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 160)}`);
+    const j = await r.json();
+    const b64 = arr(j.images)[0];
+    if (!b64) throw new Error('Forge sent the picture back empty.');
+    FORGE_PAINT.img = String(b64).startsWith('data:') ? b64 : 'data:image/png;base64,' + b64;
+  } catch (e) {
+    FORGE_PAINT.err = /Failed to fetch|NetworkError|load failed/i.test(String(e.message))
+      ? `Couldn't reach the helper at ${forgeUrl()}. Is the Outer Realm helper window open on the PC?`
+      : (e.message || String(e));
+  } finally { clearInterval(poll); FORGE_PAINT.busy = false; redraw(); }
 }
 function forgeHTML() {
   const url = forgeUiUrl();
   const here = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname) || location.protocol === 'file:';
   /* a PC-only address can only be framed on the PC; a Tailscale or other address works anywhere */
   const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])/i.test(url);
-  const canFrame = here || !local;
+  /* Chrome allows an https page to frame http://127.0.0.1 (loopback counts as a trustworthy origin), so the
+     mirror works from the deployed site on the PC. On a phone loopback is the phone itself, hence isPhone(). */
+  const canFrame = here || !local || !isPhone();
   /* Forge's page is several megabytes, so it is never pulled in until it is asked for: it would otherwise
      hold the whole page up every time this tab opens (and on a phone it isn't reachable at all). */
   const body = !canFrame
-    ? `<div class="card"><b>This device can't see your PC's Forge.</b><p class="hint" style="color:var(--ink)">The mirror only opens on the PC itself, because Forge listens on that computer's <code>127.0.0.1</code>. On the phone, give Forge a Tailscale address (<code>tailscale serve --bg --https=7860 http://localhost:7860</code> on the PC) and put that address in the box above — then this page mirrors it here too.</p><p class="hint">Address saved for this device: <code>${esc(url)}</code></p></div>`
+    ? `<div class="card"><b>Forge's page can't be shown on this device.</b><p class="hint" style="color:var(--ink)">Forge listens on your PC's <code>127.0.0.1</code>, which on a phone is the phone itself. The paint box below still works: it goes through the helper over Tailscale. To see Forge's whole window here as well, serve Forge directly (<code>tailscale serve --bg --https=7860 http://localhost:7860</code> on the PC) and put that address in the box above.</p></div>`
     : S.forgeLoaded
       ? `<iframe id="forgeFrame" src="${esc(url)}" title="Forge" style="width:100%;height:calc(100vh - 250px);min-height:520px;border:0;border-radius:14px;background:#0e0e12"></iframe>
     <p class="hint">If it stays blank, Forge isn't running (<code>Start Outer Realm.bat</code> on the PC), or it refuses to be shown inside another page — <b>Open in a tab</b> always works. Forge's own window takes a few seconds to draw the first time.</p>`
@@ -188,7 +252,8 @@ function forgeHTML() {
       <button class="btn sm ghost" data-act="forgeopen">${icon('image')} Open in a tab</button>
     </div></div>
     <p class="hint" style="margin:0 0 10px">Your PC's Forge window, mirrored inside ${APP}. Everything you generate there lands in the Gallery like any other picture.</p>
-    ${body}`;
+    ${body}
+    ${forgePaintHTML()}`;
 }
 
 /* ---------- Characters (everyone you've played) ---------- */
@@ -227,6 +292,8 @@ function homeAction(act, el) {
     case 'lightbox': { let ref = null; try { ref = el.dataset.ref ? JSON.parse(el.dataset.ref) : null; } catch {} openLightbox(el.dataset.src, el.dataset.cap, ref); return true; }
     case 'galsel': S.galSel = el.dataset.k || ''; renderLibrary(); return true;
     case 'forgeload': S.forgeLoaded = true; renderLibrary(); return true;
+    case 'forgepaint': forgePaint(); return true;
+    case 'forgepaintclear': FORGE_PAINT.img = ''; FORGE_PAINT.err = ''; { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); } return true;
     case 'forgereload': { const f = $('#forgeFrame'); if (f) { f.src = forgeUiUrl(); } else renderLibrary(); return true; }
     case 'forgeopen': window.open(forgeUiUrl(), '_blank', 'noopener'); return true;
     case 'galnsfw': S.galNsfw = !S.galNsfw; renderLibrary(); return true;
