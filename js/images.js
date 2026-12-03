@@ -42,7 +42,7 @@ function forgeModelDefaults(model) {
 /* ---------- the Forge tab's own controls (prompt, negative, steps, CFG, sampler, shape, seed) ---------- */
 function forgePanelDefault() {
   const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
-  return { neg: '', model: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '' };
+  return { neg: '', model: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '', hires: false };
 }
 /* builds exactly what /sdapi/v1/txt2img receives, with the player's negative prompt folded into the app's own */
 function forgePaintBody(cfg, prompt) {
@@ -61,7 +61,13 @@ function forgePaintBody(cfg, prompt) {
     steps: clamp(Math.round(Number(c.steps) || P.steps), 1, 150),
     cfg_scale: clamp(Number(c.cfg) || P.cfg, 1, 30),
     sampler_name: sampler,
-    batch_size: 1, n_iter: 1, send_images: true, save_images: false
+    batch_size: 1, n_iter: 1, send_images: true, save_images: false,
+    /* Hires fix: paint at the chosen size, then enlarge 1.5× and repaint at low denoise for clean detail */
+    enable_hr: !!c.hires,
+    hr_scale: 1.5,
+    hr_upscaler: 'Latent',
+    denoising_strength: 0.5,
+    hr_second_pass_steps: 0
   };
   /* the model picked in the panel wins; otherwise the story's own picture model */
   const model = chosen || picCheckpoint();

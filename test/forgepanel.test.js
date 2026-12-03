@@ -91,6 +91,19 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('no panel config at all still builds a request', forgePaintBody(null, 'a door').steps, 25);
 }
 
+/* ---------- hires fix ---------- */
+{
+  const off = forgePaintBody(cfg({ hires: false }), 'a gate');
+  is('hires is off unless asked', off.enable_hr, false);
+  is('a fresh panel starts with hires off', forgePanelDefault().hires, false);
+  const on = forgePaintBody(cfg({ hires: true }), 'a gate');
+  is('hires turns on the second pass', on.enable_hr, true);
+  is('it enlarges 1.5 times', on.hr_scale, 1.5);
+  is('with a light repaint', on.denoising_strength, 0.5);
+  is('keeping the same first-pass size', [on.width, on.height], [896, 1152]);
+  is('and a checkbox of 1 is still on', forgePaintBody(cfg({ hires: 1 }), 'p').enable_hr, true);
+}
+
 /* ---------- the model itself ---------- */
 {
   const b = forgePaintBody(cfg({ model: 'BigLovePhoto5.safetensors [2779d9cf63]' }), 'a doorway');

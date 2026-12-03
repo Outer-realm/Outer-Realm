@@ -244,7 +244,7 @@ function forgePaintOutHTML() {
   if (FORGE_PAINT.img) {
     const u = FORGE_PAINT.used || {};
     return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px">
-      <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}</p>
+      <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}${u.hires ? ' · hires ×1.5' : ''}</p>
       <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
       <p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Download this picture</a></p></div>`;
   }
@@ -269,6 +269,7 @@ function forgePaintHTML() {
       <label class="f" style="width:132px"><span>Shape</span><select id="forgePaintShape">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:120px"><span>Seed</span><input type="text" id="forgePaintSeed" inputmode="numeric" placeholder="random" value="${esc(String(cfg.seed || ''))}"></label>
     </div>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="forgePaintHires" ${cfg.hires ? 'checked' : ''}><span>Hires fix — paint again 1.5× larger for clean detail (about twice as slow)</span></label>
     <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
       <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
       ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
@@ -288,10 +289,11 @@ async function forgePaint() {
   cfg.shape = $('#forgePaintShape')?.value || 'portrait';
   cfg.seed = String($('#forgePaintSeed')?.value || '').trim();
   cfg.model = $('#forgePaintModel')?.value || '';
+  cfg.hires = !!$('#forgePaintHires')?.checked;
   forgeCfgSave();
   if (cfg.model) forgeModelCfgSave(cfg.model, cfg);   /* these numbers stay with this model */
   const body = forgePaintBody(cfg, prompt);
-  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '' };
+  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '', hires: !!body.enable_hr };
   FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.saved = '';
   const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
   redraw();
