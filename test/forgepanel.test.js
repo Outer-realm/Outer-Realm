@@ -1,0 +1,95 @@
+'use strict';
+/* Forge panel test — no Forge, no network.
+   Loads the request builder behind the Forge tab from js/images.js and checks
+   that the prompt, negative prompt, steps, CFG, sampler, shape and seed the
+   player sets are exactly what /sdapi/v1/txt2img receives.
+
+     node test/forgepanel.test.js
+*/
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.join(__dirname, '..');
+const src = fs.readFileSync(path.join(ROOT, 'js/images.js'), 'utf8');
+const slice = (from, to) => {
+  const a = src.indexOf(from); const b = src.indexOf(to, a);
+  if (a < 0 || b < 0) throw new Error('slice not found: ' + from);
+  return src.slice(a, b);
+};
+const APP = [
+  slice('const FORGE_PRESETS', 'const PHOTO_STYLE'),
+  slice('function forgePresetKey', '/* A saved Lightning preset'),
+  ';globalThis.__fp = { forgePaintBody, forgePanelDefault };'
+].join('\n');
+
+const ctx = vm.createContext({
+  console,
+  S: { settings: { image: { look: 'soft light', avoid: 'modern cars', forgeNeg: '' } } },
+  clamp: (n, a, b) => Math.max(a, Math.min(b, n)),
+  arr: v => Array.isArray(v) ? v : (v == null ? [] : [v]),
+  SAFE_NEG: 'nsfw, child, teen',
+  d: n => 424242,
+  picCheckpoint: () => 'PornMaster-Pro-SDXL-V8-VAE.safetensors'
+});
+vm.runInContext(APP, ctx, { filename: 'images.js' });
+const { forgePaintBody, forgePanelDefault } = ctx.__fp;
+
+let pass = 0, fail = 0;
+function is(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (ok) { pass++; console.log('PASS  ' + name); return; }
+  fail++; console.log('FAIL  ' + name + '\n      got: ' + JSON.stringify(got) + '\n      want:' + JSON.stringify(want));
+}
+const cfg = over => ({ ...forgePanelDefault(), ...over });
+
+/* ---------- defaults come from the preset ---------- */
+{
+  const d = forgePanelDefault();
+  is('a fresh panel follows the SDXL preset', [d.steps, d.cfg, d.sampler], [25, 6, 'DPM++ 2M Karras']);
+  is('and starts as a portrait', d.shape, 'portrait');
+  is('with a random seed', d.seed, '');
+}
+
+/* ---------- the four things the player controls ---------- */
+{
+  const b = forgePaintBody(cfg({ shape: 'landscape', steps: 12, cfg: 4.5, sampler: 'Euler a', seed: '777' }), 'a lantern-lit bridge');
+  is('the prompt is sent', /a lantern-lit bridge/.test(b.prompt), true);
+  is('with the standing look words kept', /soft light/.test(b.prompt), true);
+  is('the seed is honoured', b.seed, 777);
+  is('steps are honoured', b.steps, 12);
+  is('CFG is honoured', b.cfg_scale, 4.5);
+  is('the sampler is honoured', b.sampler_name, 'Euler a');
+  is('the shape sets the size', [b.width, b.height], [1216, 832]);
+  is('one picture, returned inline', [b.batch_size, b.n_iter, b.send_images], [1, 1, true]);
+}
+
+/* ---------- the negative prompt ---------- */
+{
+  const b = forgePaintBody(cfg({ neg: 'daylight, modern clothing,   crowds' }), 'a market');
+  is('the player\'s negative prompt is sent', /daylight, modern clothing, crowds/.test(b.negative_prompt), true);
+  is('the app\'s own negative base is still there', /cartoon/.test(b.negative_prompt), true);
+  is('and the standing avoid words', /modern cars/.test(b.negative_prompt), true);
+  is('the negative is tidied', /\s{2,}/.test(b.negative_prompt), false);
+  const long = forgePaintBody(cfg({ neg: 'x'.repeat(900) }), 'p');
+  is('an absurd negative prompt is cut to 600', /x{600}(?!x)/.test(long.negative_prompt), true);
+  const none = forgePaintBody(cfg({ neg: '' }), 'a market');
+  is('no negative prompt still blocks the app\'s junk terms', /bad anatomy/.test(none.negative_prompt), true);
+}
+
+/* ---------- the numbers stay sane ---------- */
+{
+  is('steps of 0 fall back to the preset', forgePaintBody(cfg({ steps: 0 }), 'p').steps, 25);
+  is('wild steps are clamped', forgePaintBody(cfg({ steps: 5000 }), 'p').steps, 150);
+  is('steps are whole', forgePaintBody(cfg({ steps: '9.6' }), 'p').steps, 10);
+  is('CFG of 0 falls back', forgePaintBody(cfg({ cfg: 0 }), 'p').cfg_scale, 6);
+  is('wild CFG is clamped', forgePaintBody(cfg({ cfg: 99 }), 'p').cfg_scale, 30);
+  is('a junk seed becomes random', forgePaintBody(cfg({ seed: 'abc' }), 'p').seed, 424242);
+  is('an empty seed stays random', forgePaintBody(cfg({ seed: '' }), 'p').seed, 424242);
+  is('a seed of 0 is a real seed', forgePaintBody(cfg({ seed: '0' }), 'p').seed, 0);
+  is('an unknown shape falls back to portrait', [forgePaintBody(cfg({ shape: 'nope' }), 'p').width, forgePaintBody(cfg({ shape: 'nope' }), 'p').height], [896, 1152]);
+  is('no panel config at all still builds a request', forgePaintBody(null, 'a door').steps, 25);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

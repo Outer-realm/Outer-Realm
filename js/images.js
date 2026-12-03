@@ -23,6 +23,30 @@ function forgeBodyNeg(neg, safe) {
   const s = S.settings.image;
   return [(s.forgeNeg || '').trim() || FORGE_NEG, neg, picAvoid(), safe ? SAFE_NEG : ''].filter(Boolean).join(', ');
 }
+/* ---------- the Forge tab's own controls (prompt, negative, steps, CFG, sampler, shape, seed) ---------- */
+function forgePanelDefault() {
+  const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
+  return { neg: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '' };
+}
+/* builds exactly what /sdapi/v1/txt2img receives, with the player's negative prompt folded into the app's own */
+function forgePaintBody(cfg, prompt) {
+  const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
+  const c = cfg && typeof cfg === 'object' ? cfg : forgePanelDefault();
+  const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[c.shape] || [896, 1152];
+  const seed = String(c.seed ?? '').trim();
+  const sampler = String(c.sampler || '').trim() || [P.sampler, P.scheduler].filter(Boolean).join(' ');
+  const neg = String(c.neg || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  return {
+    prompt: [forgeBodyPrompt(prompt), POS_SAFE].filter(Boolean).join(', '),
+    negative_prompt: forgeBodyNeg(neg, true),
+    seed: /^\d{1,12}$/.test(seed) ? Number(seed) : d(999999),
+    width: W, height: H,
+    steps: clamp(Math.round(Number(c.steps) || P.steps), 1, 150),
+    cfg_scale: clamp(Number(c.cfg) || P.cfg, 1, 30),
+    sampler_name: sampler,
+    batch_size: 1, n_iter: 1, send_images: true, save_images: false
+  };
+}
 const PHOTO_STYLE = 'photorealistic, cinematic film still, 35mm photograph, natural lighting, detailed skin texture, shallow depth of field, sharp focus';
 /* ---------- portraits in the character builder ---------- */
 const draftCtx = D => ({ rating: D.rating, artStyle: D.art, character: { storyRole: D.storyRole, appearance: lookOf(D), backstory: D.backstory } });

@@ -1,7 +1,8 @@
 # Ironquill helper (picture bridge + research)
 # Runs on your PC next to Forge. Uses only Python's standard library, so it runs with the Python
 # bundled inside Forge. It does three jobs for the Ironquill website:
-#   1. Pictures: passes requests through to Forge (port 7860) and adds the CORS header Forge leaves out.
+#   1. Pictures: passes requests through to Forge (port 7860), adds the CORS header Forge leaves out, and
+#                writes every picture painted through it into the "pictures" folder next to this file.
 #   2. Search:   /iq/search?q=...  -> SearXNG on this PC if it's running (port 8888),
 #                otherwise DuckDuckGo, otherwise Wikipedia.
 #   3. Reading:  /iq/read?url=...  -> the readable text of one web page (private/local addresses refused).
@@ -12,7 +13,7 @@
 #   6. Restart:  /iq/restart (POST, X-Ironquill-Token) -> closes Forge and starts it again, which hands the
 #                whole graphics card back. /iq/status says whether Forge is up, starting or down.
 # Only the Ironquill website and pages on this PC are allowed to use it.
-import os, html, io, threading, time, wave
+import base64, os, html, io, threading, time, wave
 import html.parser
 import ipaddress
 import json
@@ -27,12 +28,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = 5
+VERSION = 6
 FORGE = 'http://127.0.0.1:7860'
 OLLAMA = 'http://127.0.0.1:11434'
 SEARXNG = 'http://127.0.0.1:8888'
 PORT = 7861
 BASE = os.path.dirname(os.path.abspath(__file__))
+PICTURE_DIR = os.path.join(BASE, 'pictures')   # every picture painted through the helper is written here too
 # Forge's own launcher: two folders up, next to the webui folder this helper lives in
 FORGE_START = os.path.normpath(os.path.join(BASE, '..', '..', 'start-forge.bat'))
 ALLOWED = {'https://ironquillstories.netlify.app', 'https://outer-realm.netlify.app'}
@@ -483,6 +485,44 @@ def read(url):
 
 
 # ---------------- server ----------------
+# ---------- pictures on disk ----------
+def save_pictures(data, request_body):
+    """Writes the images Forge just painted into <helper>/pictures and returns their file names."""
+    try:
+        images = (json.loads(data) or {}).get('images') or []
+    except Exception:
+        return []
+    try:
+        asked = json.loads(request_body) if request_body else {}
+    except Exception:
+        asked = {}
+    seed = asked.get('seed')
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    names = []
+    for i, b64 in enumerate(images):
+        if not isinstance(b64, str) or not b64:
+            continue
+        raw64 = b64.split(',', 1)[1] if b64.startswith('data:') else b64
+        try:
+            raw = base64.b64decode(raw64)
+        except Exception:
+            continue
+        if not raw:
+            continue
+        name = 'outer-realm-%s-%s%s.png' % (stamp, seed if seed is not None else 'x', ('-%02d' % i) if i else '')
+        try:
+            os.makedirs(PICTURE_DIR, exist_ok=True)
+            with open(os.path.join(PICTURE_DIR, name), 'wb') as f:
+                f.write(raw)
+        except OSError as e:
+            print('  could not save picture: %s' % e)
+            continue
+        names.append(name)
+    if names:
+        print('  picture saved: %s' % os.path.join(PICTURE_DIR, names[0]))
+    return names
+
+
 class Helper(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -495,12 +535,15 @@ class Helper(http.server.BaseHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', self.headers.get('Access-Control-Request-Headers') or 'Content-Type')
         self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Access-Control-Expose-Headers', 'X-Ironquill-Saved')
 
-    def reply(self, code, data, ctype='application/json'):
+    def reply(self, code, data, ctype='application/json', extra=None):
         if not isinstance(data, (bytes, bytearray)):
             data = json.dumps(data).encode()
         self.send_response(code)
         self.cors()
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
@@ -608,7 +651,10 @@ class Helper(http.server.BaseHTTPRequestHandler):
             code, data, ctype = e.code, e.read(), e.headers.get('Content-Type', 'text/plain')
         except Exception as e:
             code, data, ctype = 502, ('Forge is not running or not ready yet: %s' % e).encode(), 'text/plain'
-        self.reply(code, data, ctype)
+        saved = []
+        if method == 'POST' and code == 200 and self.path.startswith('/sdapi/v1/txt2img'):
+            saved = save_pictures(data, body)   # keep a copy on this PC, whichever device asked for the picture
+        self.reply(code, data, ctype, {'X-Ironquill-Saved': ', '.join(saved)} if saved else None)
 
     def do_GET(self):
         self.forward('GET')

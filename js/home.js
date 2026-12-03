@@ -166,23 +166,69 @@ function forgeUiUrl() {
   return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
 }
 /* ---------- painting straight through the helper (works on a phone too) ---------- */
-const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '' };
+const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false };
+const FORGE_SAMPLERS_FALLBACK = ['DPM++ 2M Karras', 'DPM++ SDE Karras', 'DPM++ 2M', 'Euler a', 'Euler', 'UniPC', 'DDIM', 'LMS'];
+/* the panel's settings, remembered between visits (prompt and negative included) */
+function forgeCfg() {
+  if (!FORGE_PAINT.cfg) {
+    let saved = null;
+    try { saved = JSON.parse(LS.get('iq.forgeCfg', '') || 'null'); } catch { saved = null; }
+    FORGE_PAINT.cfg = { ...forgePanelDefault(), ...(saved && typeof saved === 'object' ? saved : {}) };
+  }
+  return FORGE_PAINT.cfg;
+}
+function forgeCfgSave() { try { LS.set('iq.forgeCfg', JSON.stringify(forgeCfg())); } catch {} }
+function forgeSamplerList() { return arr(FORGE_PAINT.samplers).length ? FORGE_PAINT.samplers : FORGE_SAMPLERS_FALLBACK; }
+function forgeSamplerOptions() {
+  const cur = String(forgeCfg().sampler || '');
+  const list = forgeSamplerList().slice();
+  if (cur && !list.includes(cur)) list.unshift(cur);
+  return list.map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+/* Forge's own sampler list, so the panel offers exactly what this install can paint with */
+async function forgeLoadSamplers() {
+  if (FORGE_PAINT.samplersAsked) return;
+  FORGE_PAINT.samplersAsked = true;
+  try {
+    const r = await fetch(forgeUrl() + '/sdapi/v1/samplers');
+    if (!r.ok) return;
+    const list = arr(await r.json()).map(x => String(x?.name || '')).filter(Boolean);
+    if (!list.length) return;
+    FORGE_PAINT.samplers = list;
+    const sel = $('#forgePaintSampler'); if (sel) sel.innerHTML = forgeSamplerOptions();
+  } catch { FORGE_PAINT.samplersAsked = false; }
+}
 function forgePaintOutHTML() {
   if (FORGE_PAINT.err) return `<p class="hint" style="color:var(--red);margin-top:10px">${esc(FORGE_PAINT.err)}</p>`;
   if (FORGE_PAINT.busy) return `<div style="margin-top:12px"><div class="hpbar"><i style="width:${Math.round((FORGE_PAINT.pct || 0) * 100)}%"></i></div><p class="hint">${Math.round((FORGE_PAINT.pct || 0) * 100)}% — Forge is painting on your PC.</p></div>`;
-  if (FORGE_PAINT.img) return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px"><p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Save this picture</a></p></div>`;
+  if (FORGE_PAINT.img) {
+    const u = FORGE_PAINT.used || {};
+    return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px">
+      <p class="hint">seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}</p>
+      <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
+      <p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Download this picture</a></p></div>`;
+  }
   return '';
 }
 function forgePaintHTML() {
+  forgeLoadSamplers();
+  const cfg = forgeCfg();
   return `<div class="card" id="forgePaintCard" style="max-width:760px;margin-top:16px">
     <b>Paint a picture from here</b>
-    <p class="hint" style="color:var(--ink)">This asks Forge through the picture helper on your PC instead of embedding Forge's page, so it works on your phone too (over Tailscale) and even when Forge's own window is buried. Helper: <code>${esc(forgeUrl())}</code></p>
-    <label class="f"><span>What should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
-    <div class="row wrap" style="gap:8px;align-items:center">
-      <select id="forgePaintShape" aria-label="Picture shape" style="width:auto">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${(S.forgePaintShape || 'portrait') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <p class="hint" style="color:var(--ink)">Prompt, negative prompt and settings, sent straight to Forge through the helper on your PC — so the same panel works from your phone over Tailscale and when Forge's own window is buried. Pictures are also saved in <code>pictures</code> next to the helper. Helper: <code>${esc(forgeUrl())}</code></p>
+    <label class="f"><span>Prompt — what should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
+    <label class="f"><span>Negative prompt — what to keep out</span><textarea id="forgePaintNeg" rows="2" placeholder="e.g. daylight, modern clothing, crowds">${esc(cfg.neg)}</textarea></label>
+    <div class="row wrap" style="gap:10px;align-items:flex-end">
+      <label class="f" style="width:96px"><span>Steps</span><input type="number" id="forgePaintSteps" min="1" max="150" value="${esc(String(cfg.steps))}"></label>
+      <label class="f" style="width:96px"><span>CFG</span><input type="number" id="forgePaintCfg" min="1" max="30" step="0.5" value="${esc(String(cfg.cfg))}"></label>
+      <label class="f" style="min-width:180px;flex:1"><span>Sampler</span><select id="forgePaintSampler">${forgeSamplerOptions()}</select></label>
+      <label class="f" style="width:132px"><span>Shape</span><select id="forgePaintShape">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f" style="width:120px"><span>Seed</span><input type="text" id="forgePaintSeed" inputmode="numeric" placeholder="random" value="${esc(String(cfg.seed || ''))}"></label>
+    </div>
+    <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
       <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
       ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
-      <span class="hint" style="margin:0">${esc(FORGE_PRESETS[forgePresetKey()]?.label?.split(' — ')[0] || 'Forge preset')}${picCheckpoint() ? ' · ' + esc(picCheckpoint().replace(/\.safetensors$/i, '').slice(0, 28)) : ''}</span>
+      <span class="hint" style="margin:0">${esc(FORGE_PRESETS[forgePresetKey()]?.label?.split(' — ')[0] || 'Forge preset')}${picCheckpoint() ? ' · ' + esc(picCheckpoint().replace(/\.safetensors$/i, '').slice(0, 28)) : ''} · seed ${cfg.seed ? esc(String(cfg.seed)) : 'random'}</span>
     </div>
     <div id="forgePaintOut">${forgePaintOutHTML()}</div></div>`;
 }
@@ -190,19 +236,19 @@ async function forgePaint() {
   if (FORGE_PAINT.busy) return;
   const prompt = String($('#forgePaintPrompt')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
   if (!prompt) { toast('Say what the picture should show.'); return; }
-  const shape = $('#forgePaintShape')?.value || 'portrait';
-  S.forgePaintShape = shape;
-  const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
-  const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[shape] || [896, 1152];
-  const body = {
-    prompt: [forgeBodyPrompt(prompt), POS_SAFE].filter(Boolean).join(', '),
-    negative_prompt: forgeBodyNeg('', true), seed: d(999999), width: W, height: H,
-    steps: P.steps, cfg_scale: P.cfg, sampler_name: P.sampler, scheduler: P.scheduler,
-    batch_size: 1, n_iter: 1, send_images: true, save_images: false
-  };
+  const cfg = forgeCfg();
+  cfg.neg = String($('#forgePaintNeg')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  cfg.steps = Number($('#forgePaintSteps')?.value) || cfg.steps;
+  cfg.cfg = Number($('#forgePaintCfg')?.value) || cfg.cfg;
+  cfg.sampler = $('#forgePaintSampler')?.value || cfg.sampler;
+  cfg.shape = $('#forgePaintShape')?.value || 'portrait';
+  cfg.seed = String($('#forgePaintSeed')?.value || '').trim();
+  forgeCfgSave();
+  const body = forgePaintBody(cfg, prompt);
+  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height };
   const model = picCheckpoint();
   if (model) { body.override_settings = { sd_model_checkpoint: model }; body.override_settings_restore_afterwards = false; }
-  FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt;
+  FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.saved = '';
   const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
   redraw();
   const poll = setInterval(async () => {
@@ -216,6 +262,7 @@ async function forgePaint() {
   try {
     const r = await fetch(forgeUrl() + '/sdapi/v1/txt2img', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`Forge answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 160)}`);
+    FORGE_PAINT.saved = String(r.headers.get('X-Ironquill-Saved') || '').trim();   /* the helper writes it next to itself */
     const j = await r.json();
     const b64 = arr(j.images)[0];
     if (!b64) throw new Error('Forge sent the picture back empty.');
