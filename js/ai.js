@@ -455,6 +455,7 @@ CHECKS
 
 COMBAT
 - Set "combat": true while a fight is on and false when it ends.
+- A battle is never a scored game: no periods, no points, no scoreboard, no "match" framing. Fights are fought blow by blow, with hit points and what each side does next. Only an actual sport or race uses a score.
 - Player attacks: check kind "attack", stat STR or DEX (or the casting stat for spells), dc = the enemy's Defense (minion 10, soldier 13, elite 16, boss 19+), damage = the player's weapon die (d4 unarmed, d6 light, d8 standard, d10 heavy, d12 massive). The app rolls damage on a hit. Track enemy HP yourself (minion 5-10, soldier 15-25, elite 30-50, boss 60+).
 - Enemies never roll. Telegraph the enemy's move, then call check kind "defense": dc = the attack's difficulty (usually the enemy's Defense + 2), enemy_damage = their damage (e.g. "d8+2"), damage = the player's weapon die (used if they counter). The player picks dodge, block or counter; the app applies damage on a failed defense. Do NOT also put that damage in hp_change.
 - Stunts (kick the brazier, cut the rope) are normal checks; on OVERWHELMING SUCCESS they also deal damage.

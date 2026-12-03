@@ -1,12 +1,13 @@
 'use strict';
 /* =========================================================================
-   ENCOUNTERS: long action scenes (a fight, a football game, a chase, a duel)
+   ENCOUNTERS: long action scenes (a battle, a chase, a race)
    played out turn by turn in their own pop-up window, then folded back into
    the story as a recap with the full log tucked underneath.
    - The GM offers one when a fight or contest starts (you say Begin or Not now),
      or you start one yourself with the ⚔ Encounter button.
-   - Fights: health bars, turn order, attack and defense rolls, Momentum.
-   - Contests: a scoreboard instead of health bars.
+   - Fights: health bars, turn order, attack and defense rolls, Momentum. Anything
+     violent is a fight: a duel, a brawl, an ambush, a monster. Always.
+   - Contests: a scoreboard instead of health bars, for a real sport or race only.
    - Auto fight: a switch; the app plays your side (best stat, fitting traits).
    - Ways out: win, lose, flee, surrender, or talk it out.
    ========================================================================= */
@@ -50,7 +51,12 @@ function encAllyDefend(c, who, p, withWhat) {
   e.log.push({ id: uid(), role: 'roll', text: `${label}: rolled ${roll} ${fmt(mod(p.stats.DEX))} = ${total} → ${outcome}. ${extras.join(' ')}`, rollData: { d: roll, total, dc, outcome, success: ok, label, extras } });
 }
 function encNorm(x) {
-  const kind = /contest|game|match|race|chase|sport|tournament/i.test(String(x?.kind || '')) ? 'contest' : 'fight';
+  /* a contest is a scored sport or a race; everything else is a fight. A brawl the GM mislabelled a
+     "match", or a duel called a "contest", is still a fight — that is what players mean by a battle. */
+  const raw = String(x?.kind || '').trim();
+  const scored = /contest|sport|race|chase|match|tournament|game/i.test(raw);
+  const violent = /fight|battle|combat|brawl|ambush|skirmish|siege|duel|clash|assault|monster/i.test(`${raw} ${x?.title || ''} ${arr(x?.foes).join(' ')}`);
+  const kind = scored && !violent ? 'contest' : 'fight';
   return { kind, title: String(x?.title || (kind === 'contest' ? 'The contest' : 'A fight breaks out')).trim().slice(0, 60),
     foes: arr(x?.foes).map(f => String(typeof f === 'object' && f ? f.name || '' : f).trim()).filter(Boolean).slice(0, 8) };
 }
@@ -81,7 +87,7 @@ function encLogHTML(m) {
 }
 function encDockHTML(c) {
   return `<div class="card encbanner"><b>⚔ ${esc(c.enc.title)}</b><span class="hint" style="margin:0">The story is paused until this encounter is over.</span>
-    <div class="row"><button class="btn gold grow" data-act="encresume">Resume the encounter</button></div></div>`;
+    <div class="row"><button class="btn gold grow" data-act="encresume">Resume the encounter</button><button class="btn sm ghost" data-act="encabandon">Call it off</button></div></div>`;
 }
 
 /* ---------- starting one ---------- */
@@ -95,11 +101,11 @@ async function encStart(c, info, fromMsg) {
   await encBusyRun(c, 'Setting the scene…', async signal => {
     const spec = fight
       ? '{"foes":[{"name":"short name, e.g. Troll brute","tier":"minion|soldier|elite|boss"}],"opening":"2-3 sentences, second person, present tense: how the fight begins and where everyone stands"}'
-      : '{"us":"the player\'s side (team or name)","them":"the opposing side","periods":["the parts the contest is played in, e.g. 1st quarter","2nd quarter","3rd quarter","4th quarter"],"opening":"2-3 sentences, second person, present tense: the contest begins and the first situation the player faces"}';
+      : '{"us":"the player\'s side (team or name)","them":"the opposing side","periods":["the parts the contest is played in, e.g. the first leg","the second leg"],"opening":"2-3 sentences, second person, present tense: the contest begins and the first situation the player faces"}';
     let j = {};
     try {
       j = tryJSON(stripThink(await chat([
-        { role: 'system', content: `You set up ${fight ? 'a fight' : 'a contest (a game, match, race, chase or duel of skill)'} for a tabletop RPG, from the story so far. Use only people and things the story already has. Never decide what the player character does, says, thinks or feels. ${fight ? 'List every enemy who is fighting (at most 6; group a crowd as one). Tier: minion = weak, soldier = trained, elite = dangerous, boss = the main threat.' : 'Pick the real sides from the story.'} Reply with JSON only:\n${spec}` },
+        { role: 'system', content: `You set up ${fight ? 'a fight' : 'a scored contest (a sport or a race, never a battle)'} for a tabletop RPG, from the story so far. Use only people and things the story already has. Never decide what the player character does, says, thinks or feels. ${fight ? 'List every enemy who is fighting (at most 6; group a crowd as one). Tier: minion = weak, soldier = trained, elite = dangerous, boss = the main threat.' : 'Pick the real sides from the story.'} Reply with JSON only:\n${spec}` },
         { role: 'user', content: `PLAYER CHARACTER: ${sheetBrief(c)}\n\nENCOUNTER: ${e.title}${info.foes.length ? `\nENEMIES OR OPPONENTS NAMED SO FAR: ${info.foes.join(', ')}` : ''}\n\nRECENT SCENES:\n${storyLines(c, 4)}` }
       ], { stream: false, signal, maxTokens: 500, temperature: 0.5, json: true }))) || {};
     } catch (err) { if (err.name === 'AbortError') throw err; console.warn('Encounter setup failed, using defaults', err); }
@@ -166,7 +172,7 @@ ${fight ? 'An attack on an enemy is kind "attack" (stat STR or DEX, or the casti
 No roll only for something safe and certain (a word, a look, drawing a weapon).
 Stats: STR (force), DEX (agility, aim, speed), CON (endurance), INT (knowledge, tactics), WIS (perception, reading people, willpower), CHA (persuasion, leadership, intimidation).
 DC: ${DC_LADDER}.
-"reason": what the roll is for, under 10 words, starting with a verb (e.g. "slip the tackle and break for the end zone").
+"reason": what the roll is for, under 10 words, starting with a verb (e.g. "slip past the guard and reach the gate").
 Reply with JSON only: {"check":null} or {"check":{"kind":"check","stat":"DEX","dc":15,"reason":"","target":""}}` },
     { role: 'user', content: `CHARACTER:\n${sheetBrief(c)}\n\n${encStateText(c)}\n\nWHAT JUST HAPPENED:\n${encRecent(e, 4)}\n\nTHE PLAYER'S MOVE NOW: ${said}` }
   ], { stream: false, signal, maxTokens: 200, temperature: 0.2, helper: true, json: true });
@@ -243,10 +249,10 @@ async function encGM(c, what, signal, o = {}) {
 - "foes": only enemies who run away or give up this round. The app tracks HP and who is down.
 - "over": null while the fight goes on. "talked" if the player's words or actions made the enemies stand down, "surrender" if the player gave up.`
     : `{"text":"2-4 sentences","us_points":0,"them_points":0,"period_over":false,"react":null,"over":null}
-- "text": second person, present tense. The result of the player's play exactly as the dice say, what the other side does in answer, then the next situation the player faces.
+- "text": second person, present tense. The result of the player's move exactly as the dice say, what the other side does in answer, then the next situation the player faces.
 - "us_points" / "them_points": points scored in THIS exchange only (usually 0). Use the sport's real scoring.
 - "period_over": true when this part of the contest (${s.periods[s.pi]}) has run its course; a period lasts about 2-4 exchanges.
-- "react": when something comes straight at ${ch.name} and they must react at once (a tackler closing in, a shot at their goal), stop before it resolves and set {"what":"under 10 words","stat":"DEX","dc":14}. Otherwise null.
+- "react": when something comes straight at ${ch.name} and they must react at once (a rival closing in, a shot coming at the target), stop before it resolves and set {"what":"under 10 words","stat":"DEX","dc":14}. Otherwise null.
 - "over": null while it goes on; the app ends the contest after the last period.`;
   const raw = await chat([
     { role: 'system', content: `${personaText(c)}\nYou are running ONE ${fight ? 'fight' : 'contest'} turn by turn. THE GOLDEN RULE: never write ${ch.name}'s words, actions, decisions, thoughts or feelings beyond the move the player made. Other characters speak in their own voices: put the speaker's name in braces before each quote, like {Name}"Words." Keep it tight and physical. Content rating: ${c.rating || 'PG-13'} — ${contentRules(c.rating, c)}\nReply with JSON only:\n${spec}` },
@@ -311,7 +317,7 @@ async function encAutoPlay(c) {
   await encBusyRun(c, 'Choosing your best play…', async signal => {
     const pos = arr(ch.traits).filter(t => t.polarity === '+');
     const raw = await chat([
-      { role: 'system', content: `You play the PLAYER CHARACTER's side of a contest for a player who switched on auto-play. Choose the single best move for them right now, playing to their highest stats and the traits that genuinely fit. Reply with JSON only: {"move":"one sentence in first person, e.g. I fake the handoff and sprint for the corner","traits":["exact names of at most 2 of their positive traits that clearly help this move"]}` },
+      { role: 'system', content: `You play the PLAYER CHARACTER's side of a contest for a player who switched on auto-play. Choose the single best move for them right now, playing to their highest stats and the traits that genuinely fit. Reply with JSON only: {"move":"one sentence in first person, e.g. I feint left and sprint for the opening","traits":["exact names of at most 2 of their positive traits that clearly help this move"]}` },
       { role: 'user', content: `CHARACTER:\n${sheetBrief(c)}\nStats: ${STATS.map(k => `${k} ${ch.stats[k]}`).join(', ')}\nPositive traits: ${pos.map(traitLine).join(' | ') || 'none'}\n\n${encStateText(c)}\n\nWHAT JUST HAPPENED:\n${encRecent(e, 3)}` }
     ], { stream: false, signal, maxTokens: 160, temperature: 0.6, helper: true, json: true });
     const j = tryJSON(stripThink(raw)) || {};
@@ -354,8 +360,8 @@ function renderEnc() {
     const n = S.encNew;
     root.innerHTML = `<div class="encwrap"><div class="encwin small"><header><b>⚔ Start an encounter</b><button class="iconbtn" data-act="encnewcancel" aria-label="Close">${icon('x')}</button></header>
       <div class="encform"><p class="hint" style="margin-top:0;color:var(--ink)">Play out what is happening right now, turn by turn, in its own window. When it ends, the story picks up from the result.</p>
-      <div class="gseg"><button class="segbtn ${n.kind === 'fight' ? 'on' : ''}" data-act="encnewkind" data-k="fight"><b>A fight</b><small>Health bars, attacks, defense</small></button><button class="segbtn ${n.kind === 'contest' ? 'on' : ''}" data-act="encnewkind" data-k="contest"><b>A contest</b><small>A game, race, chase or duel with a score</small></button></div>
-      <label class="f"><span>What is it? (optional)</span><input id="encNewTitle" value="${esc(n.title || '')}" placeholder="${n.kind === 'fight' ? 'e.g. Ambush on the forest road' : 'e.g. Friday night game vs Chattahoochee'}"></label>
+      <div class="gseg"><button class="segbtn ${n.kind === 'fight' ? 'on' : ''}" data-act="encnewkind" data-k="fight"><b>A fight</b><small>Health bars, attacks, defense</small></button><button class="segbtn ${n.kind === 'contest' ? 'on' : ''}" data-act="encnewkind" data-k="contest"><b>A contest</b><small>A sport or race with a score (never a battle)</small></button></div>
+      <label class="f"><span>What is it? (optional)</span><input id="encNewTitle" value="${esc(n.title || '')}" placeholder="${n.kind === 'fight' ? 'e.g. Ambush on the forest road' : 'e.g. The river race at dawn'}"></label>
       <button class="btn gold wide" data-act="encnewgo" style="margin-top:12px">Begin</button></div></div></div>`;
     return;
   }
@@ -381,7 +387,7 @@ function renderEnc() {
     const sub = r.kind === 'attack' ? `${SN(r.stat)} · you need ${effDC(r)} or more to hit` : def && !r.nodmg ? `Defense roll · DC ${effDC(r)} · a hit does ${r.enemy_damage}` : `${SN(r.stat)} ${r.passive || def ? 'roll' : 'check'} · DC ${effDC(r)}`;
     const tot = m => fmt(sumMods(rollMods(c, r, defenseStat(ch, m))) + (e.guard ? 2 : 0));
     bot = `<div class="encpend rollcard"><div class="h">${esc(title[0].toUpperCase() + title.slice(1))}</div><div class="r">${esc(sub)}</div>
-      ${def ? `<label class="rollhow"><span>What do you do?</span><textarea id="encHow" rows="2" placeholder="${r.nodmg ? 'e.g. I spin off the tackle and keep my feet' : 'e.g. I duck under it and shove him back'}">${esc(keepHow ?? r.how ?? '')}</textarea></label>` : r.passive ? '<p class="rollwhy">A straight check: just roll.</p>' : r.said ? `<p class="rollsaid">Your move: “${esc(r.said)}”</p>` : ''}
+      ${def ? `<label class="rollhow"><span>What do you do?</span><textarea id="encHow" rows="2" placeholder="${r.nodmg ? 'e.g. I twist aside and keep my feet' : 'e.g. I duck under it and shove him back'}">${esc(keepHow ?? r.how ?? '')}</textarea></label>` : r.passive ? '<p class="rollwhy">A straight check: just roll.</p>' : r.said ? `<p class="rollsaid">Your move: “${esc(r.said)}”</p>` : ''}
       ${S.settings.ui.diceMath === false ? '' : `<div class="mods">${mods.map(x => `<div class="${x.v > 0 ? 'pos' : x.v < 0 ? 'neg' : ''}"><span>${esc(x.l)}${x.why ? `<small>${esc(x.why)}</small>` : ''}</span><span>${fmt(x.v)}</span></div>`).join('')}${r.dcAdj ? `<div class="pos"><span>Good use of a trait: DC lowered</span><span>DC ${fmt(r.dcAdj)}</span></div>` : ''}</div>`}
       ${!r.init && e.kind === 'fight' && momAvail >= 1 && !r.momentumPlus ? '<button class="btn sm wide" data-act="encmom" style="margin-top:6px">Spend 1 Momentum: +3</button>' : ''}
       <div class="d20 bigdie" id="encdie">d20</div>
