@@ -338,6 +338,13 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'forgeUrlIn') { LS.set('iq.forgeUrl', el.value.trim().replace(/\/+$/, '')); LOCAL.fail = {}; return; }
+  if (el.id === 'forgeSavedPrompt') {   /* load a prompt kept for later */
+    const pick = savedPrompts().find(x => x.name === el.value);
+    FORGE_PAINT.savedPick = pick ? pick.name : '';
+    if (pick) { FORGE_PAINT.prompt = pick.prompt; forgeCfg().neg = pick.neg || ''; forgeCfgSave(); }
+    const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML();
+    return;
+  }
   if (el.id === 'forgePaintModel') {   /* a new model brings its own steps, CFG and sampler */
     const cfg = forgeCfg();
     FORGE_PAINT.prompt = String($('#forgePaintPrompt')?.value ?? FORGE_PAINT.prompt ?? '');

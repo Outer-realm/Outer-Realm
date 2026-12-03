@@ -175,7 +175,7 @@ const SCENARIOS = [
 const DEFAULT_SETTINGS = {
   text: { temperature:0.85, maxTokens:1000, stream:true, streamV2:true, length:'long', lenV2:true },
   ai:   { conns: [], active:'', fallback:true, deliberate:true, verify:true, referee:true, dice:'normal', people:true, agency:true, profile:'balanced', helperModel:'', helperAuto:'', builder:'auto', bump:true },
-  image:{ mode:'pollinations', polliKey:'', polliModel:'flux', size:'portrait', style:'', template:'', forgePreset:'auto', forgeModel:'', forgeModelSfw:'', forgeModelNsfw:'', forgeCheckpoint:'', modelTuning:{}, speedLora:false, forgeShare:true, forgeNeg:'', autoPortraits:true, driveSave:true, scenes:true, forgeRes:'full', refPhotos:true, refWeight:0.7,
+  image:{ mode:'pollinations', polliKey:'', polliModel:'flux', size:'portrait', style:'', template:'', forgePreset:'auto', forgeModel:'', forgeModelSfw:'', forgeModelNsfw:'', forgeCheckpoint:'', modelTuning:{}, savedPrompts:[], speedLora:false, forgeShare:true, forgeNeg:'', autoPortraits:true, driveSave:true, scenes:true, forgeRes:'full', refPhotos:true, refWeight:0.7,
     /* added to every picture; edit or clear these in Settings → Images */
     look:'soft diffused lighting, clean natural skin texture, detailed photograph',
     avoid:'film grain, noise, gritty texture, oversharpened, rough skin texture, low quality, compression artifacts' },

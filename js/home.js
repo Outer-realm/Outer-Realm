@@ -191,6 +191,17 @@ function forgeModelCfg(model) {
   const saved = key ? forgeTuningStore()[key] : null;
   return { ...forgeModelDefaults(key), ...(saved && typeof saved === 'object' ? saved : {}) };
 }
+/* prompts kept for later (saved with your settings, so the phone has them too) */
+function savedPrompts() {
+  const im = S.settings.image;
+  if (!Array.isArray(im.savedPrompts)) im.savedPrompts = [];
+  return im.savedPrompts;
+}
+function savedPromptOptions() {
+  const list = savedPrompts(); const cur = FORGE_PAINT.savedPick || '';
+  return `<option value="">Saved prompts${list.length ? ' (' + list.length + ')' : ''}</option>`
+    + list.map(x => `<option value="${esc(x.name)}" ${x.name === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+}
 function forgeModelCfgSave(model, cfg) {
   const key = String(model || '').trim(); if (!key) return;
   const t = forgeTuningStore();
@@ -258,6 +269,11 @@ function forgePaintHTML() {
     <p class="hint" style="color:var(--ink)">Prompt, negative prompt and settings, sent straight to Forge through the helper on your PC — so the same panel works from your phone over Tailscale and when Forge's own window is buried. Pictures are also saved in <code>pictures</code> next to the helper. Helper: <code>${esc(forgeUrl())}</code></p>
     <label class="f"><span>Prompt — what should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
     <label class="f"><span>Negative prompt — what to keep out</span><textarea id="forgePaintNeg" rows="2" placeholder="e.g. daylight, modern clothing, crowds">${esc(cfg.neg)}</textarea></label>
+    <div class="row wrap" style="gap:8px;align-items:center;margin-bottom:4px">
+      <select id="forgeSavedPrompt" aria-label="Saved prompts" style="width:auto;min-width:200px">${savedPromptOptions()}</select>
+      <button class="btn sm" data-act="forgesaveprompt">Save this prompt</button>
+      ${FORGE_PAINT.savedPick ? `<button class="btn sm ghost" data-act="forgedelprompt">Delete saved</button>` : ''}
+    </div>
     <div class="row wrap" style="gap:10px;align-items:flex-end">
       <label class="f" style="min-width:240px;flex:1"><span>Model</span><select id="forgePaintModel">${forgeModelOptions()}</select></label>
       <span class="hint" style="margin:0 0 6px;flex:none">Each model keeps its own steps, CFG and sampler.</span>
@@ -366,6 +382,27 @@ function homeAction(act, el) {
     case 'lightbox': { let ref = null; try { ref = el.dataset.ref ? JSON.parse(el.dataset.ref) : null; } catch {} openLightbox(el.dataset.src, el.dataset.cap, ref); return true; }
     case 'galsel': S.galSel = el.dataset.k || ''; renderLibrary(); return true;
     case 'forgepaint': forgePaint(); return true;
+    case 'forgesaveprompt': {
+      const prompt = String($('#forgePaintPrompt')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+      if (!prompt) { toast('Type a prompt first, then save it.'); return true; }
+      const neg = String($('#forgePaintNeg')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+      const name = promptLibraryName(prompt);
+      S.settings.image.savedPrompts = promptLibraryAdd(savedPrompts(), { prompt, neg });
+      saveSettings(false);
+      FORGE_PAINT.prompt = prompt; forgeCfg().neg = neg; FORGE_PAINT.savedPick = name;
+      { const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML(); }
+      toast(`Saved “${name}”.`);
+      return true;
+    }
+    case 'forgedelprompt': {
+      const name = FORGE_PAINT.savedPick; if (!name) return true;
+      S.settings.image.savedPrompts = promptLibraryRemove(savedPrompts(), name);
+      saveSettings(false);
+      FORGE_PAINT.savedPick = '';
+      { const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML(); }
+      toast(`Removed “${name}”.`);
+      return true;
+    }
     case 'forgepaintclear': FORGE_PAINT.img = ''; FORGE_PAINT.err = ''; { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); } return true;
     case 'forgeopen': window.open(forgeUiUrl(), '_blank', 'noopener'); return true;
     case 'galnsfw': S.galNsfw = !S.galNsfw; renderLibrary(); return true;

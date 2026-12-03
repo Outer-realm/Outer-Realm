@@ -39,6 +39,22 @@ function forgeModelDefaults(model) {
   return { steps: hit.steps, cfg: hit.cfg, sampler: hit.sampler };
 }
 
+/* ---------- prompts kept for later ---------- */
+function promptLibraryName(prompt) {
+  const w = String(prompt || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 6).join(' ');
+  return (w || 'Untitled').slice(0, 48);
+}
+/* newest first, one entry per name: saving the same words again replaces it */
+function promptLibraryAdd(list, entry, max = 60) {
+  const name = String(entry?.name || '').trim().slice(0, 48) || promptLibraryName(entry?.prompt);
+  const fresh = { name, prompt: String(entry?.prompt || '').slice(0, 1200), neg: String(entry?.neg || '').slice(0, 600), at: Number(entry?.at) || Date.now() };
+  return [fresh, ...arr(list).filter(x => x && x.name !== name)].slice(0, Math.max(1, num(max) || 60));
+}
+function promptLibraryRemove(list, name) {
+  const key = String(name || '');
+  return arr(list).filter(x => x && x.name !== key);
+}
+
 /* ---------- the Forge tab's own controls (prompt, negative, steps, CFG, sampler, shape, seed) ---------- */
 function forgePanelDefault() {
   const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;

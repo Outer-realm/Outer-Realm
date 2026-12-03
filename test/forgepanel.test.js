@@ -20,7 +20,7 @@ const slice = (from, to) => {
 const APP = [
   slice('const FORGE_PRESETS', 'const PHOTO_STYLE'),
   slice('function forgePresetKey', '/* A saved Lightning preset'),
-  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults };'
+  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults, promptLibraryName, promptLibraryAdd, promptLibraryRemove };'
 ].join('\n');
 
 const ctx = vm.createContext({
@@ -28,12 +28,13 @@ const ctx = vm.createContext({
   S: { settings: { image: { look: 'soft light', avoid: 'modern cars', forgeNeg: '' } } },
   clamp: (n, a, b) => Math.max(a, Math.min(b, n)),
   arr: v => Array.isArray(v) ? v : (v == null ? [] : [v]),
+  num: v => { const n = Number(v); return Number.isFinite(n) ? n : 0; },
   SAFE_NEG: 'nsfw, child, teen',
   d: n => 424242,
   picCheckpoint: () => 'PornMaster-Pro-SDXL-V8-VAE.safetensors'
 });
 vm.runInContext(APP, ctx, { filename: 'images.js' });
-const { forgePaintBody, forgePanelDefault, forgeModelDefaults } = ctx.__fp;
+const { forgePaintBody, forgePanelDefault, forgeModelDefaults, promptLibraryName, promptLibraryAdd, promptLibraryRemove } = ctx.__fp;
 
 let pass = 0, fail = 0;
 function is(name, got, want) {
@@ -129,6 +130,23 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('no model named falls back to the story model', forgeModelDefaults('').cfg, 6);
   is('a model brings its own steps when the panel has none', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').steps, 6);
   is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
+}
+
+/* ---------- prompts kept for later ---------- */
+{
+  is('a saved prompt is named after its first words', promptLibraryName('a rain-soaked market street at dusk, lanterns, people'), 'a rain-soaked market street at dusk,');
+  is('an empty prompt still gets a name', promptLibraryName('   '), 'Untitled');
+  is('a very long name is cut', promptLibraryName('x'.repeat(200)).length, 48);
+
+  const one = promptLibraryAdd([], { prompt: 'a stone bridge', neg: 'daylight' });
+  is('saving keeps the prompt and its negative', [one.length, one[0].prompt, one[0].neg], [1, 'a stone bridge', 'daylight']);
+  is('the newest prompt is first', promptLibraryAdd(one, { prompt: 'a tavern' })[0].prompt, 'a tavern');
+  const twice = promptLibraryAdd(promptLibraryAdd([], { prompt: 'a stone bridge', neg: 'old' }), { prompt: 'a stone bridge', neg: 'new' });
+  is('saving the same words again replaces it', [twice.length, twice[0].neg], [1, 'new']);
+  is('the library stops growing at 60', promptLibraryAdd(Array.from({ length: 80 }, (_, i) => ({ name: 'keep ' + i, prompt: 'p' })), { prompt: 'fresh' }).length, 60);
+  is('a saved prompt can be removed', promptLibraryRemove(one, one[0].name).length, 0);
+  is('removing something that is not there changes nothing', promptLibraryRemove(one, 'nope').length, 1);
+  is('a junk library is survivable', promptLibraryAdd(null, { prompt: 'p' }).length, 1);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
