@@ -23,20 +23,37 @@ function forgeBodyNeg(neg, safe) {
   const s = S.settings.image;
   return [(s.forgeNeg || '').trim() || FORGE_NEG, neg, picAvoid(), safe ? SAFE_NEG : ''].filter(Boolean).join(', ');
 }
+/* ---------- settings that suit each kind of model ----------
+   A 6-step Lightning model and a 25-step SDXL model want different steps and CFG, so each model keeps its own
+   numbers. These are the starting values; whatever the player changes becomes that model's own. */
+const FORGE_MODEL_TUNING = [
+  { re: /flux/i, steps: 20, cfg: 1, sampler: 'Euler' },
+  { re: /lightning|turbo|hyper|dmd|lcm|sdxl[-_ ]?light/i, steps: 6, cfg: 1.5, sampler: 'DPM++ SDE Karras' },
+  { re: /pony/i, steps: 25, cfg: 7, sampler: 'DPM++ 2M Karras' },
+  { re: /sd[-_ ]?1\.?5|sd15|v1-5|realistic[-_ ]?vision|epicrealism|dreamshaper(?!.*xl)/i, steps: 25, cfg: 5.5, sampler: 'DPM++ 2M Karras' },
+  { re: /./, steps: 25, cfg: 6, sampler: 'DPM++ 2M Karras' }
+];
+function forgeModelDefaults(model) {
+  const m = String(model === undefined || model === null || model === '' ? picCheckpoint() : model);
+  const hit = FORGE_MODEL_TUNING.find(x => x.re.test(m)) || FORGE_MODEL_TUNING[FORGE_MODEL_TUNING.length - 1];
+  return { steps: hit.steps, cfg: hit.cfg, sampler: hit.sampler };
+}
+
 /* ---------- the Forge tab's own controls (prompt, negative, steps, CFG, sampler, shape, seed) ---------- */
 function forgePanelDefault() {
   const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
-  return { neg: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '' };
+  return { neg: '', model: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '' };
 }
 /* builds exactly what /sdapi/v1/txt2img receives, with the player's negative prompt folded into the app's own */
 function forgePaintBody(cfg, prompt) {
-  const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
   const c = cfg && typeof cfg === 'object' ? cfg : forgePanelDefault();
+  const chosen = String(c.model || '').trim();
+  const P = FORGE_PRESETS[forgePresetKey(chosen || undefined)] || FORGE_PRESETS.lightning;
   const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[c.shape] || [896, 1152];
   const seed = String(c.seed ?? '').trim();
   const sampler = String(c.sampler || '').trim() || [P.sampler, P.scheduler].filter(Boolean).join(' ');
   const neg = String(c.neg || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  return {
+  const body = {
     prompt: [forgeBodyPrompt(prompt), POS_SAFE].filter(Boolean).join(', '),
     negative_prompt: forgeBodyNeg(neg, true),
     seed: /^\d{1,12}$/.test(seed) ? Number(seed) : d(999999),
@@ -46,6 +63,10 @@ function forgePaintBody(cfg, prompt) {
     sampler_name: sampler,
     batch_size: 1, n_iter: 1, send_images: true, save_images: false
   };
+  /* the model picked in the panel wins; otherwise the story's own picture model */
+  const model = chosen || picCheckpoint();
+  if (model) { body.override_settings = { sd_model_checkpoint: model }; body.override_settings_restore_afterwards = false; }
+  return body;
 }
 const PHOTO_STYLE = 'photorealistic, cinematic film still, 35mm photograph, natural lighting, detailed skin texture, shallow depth of field, sharp focus';
 /* ---------- portraits in the character builder ---------- */

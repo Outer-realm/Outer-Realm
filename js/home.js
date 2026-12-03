@@ -166,7 +166,9 @@ function forgeUiUrl() {
   return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
 }
 /* ---------- painting straight through the helper (works on a phone too) ---------- */
-const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false };
+const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false, models: null, modelsAsked: false };
+/* "RealVisXL_V5.0_Lightning_fp16.safetensors [a1b2c3d4]" -> the part a person reads */
+const shortModel = n => String(n || '').replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\.(safetensors|ckpt|pt|pth)$/i, '');
 const FORGE_SAMPLERS_FALLBACK = ['DPM++ 2M Karras', 'DPM++ SDE Karras', 'DPM++ 2M', 'Euler a', 'Euler', 'UniPC', 'DDIM', 'LMS'];
 /* the panel's settings, remembered between visits (prompt and negative included) */
 function forgeCfg() {
@@ -178,7 +180,45 @@ function forgeCfg() {
   return FORGE_PAINT.cfg;
 }
 function forgeCfgSave() { try { LS.set('iq.forgeCfg', JSON.stringify(forgeCfg())); } catch {} }
+/* each model keeps its own steps, CFG and sampler (synced with your settings, so the phone has them too) */
+function forgeTuningStore() {
+  const im = S.settings.image;
+  if (!im.modelTuning || typeof im.modelTuning !== 'object') im.modelTuning = {};
+  return im.modelTuning;
+}
+function forgeModelCfg(model) {
+  const key = String(model || '').trim();
+  const saved = key ? forgeTuningStore()[key] : null;
+  return { ...forgeModelDefaults(key), ...(saved && typeof saved === 'object' ? saved : {}) };
+}
+function forgeModelCfgSave(model, cfg) {
+  const key = String(model || '').trim(); if (!key) return;
+  const t = forgeTuningStore();
+  t[key] = { steps: cfg.steps, cfg: cfg.cfg, sampler: cfg.sampler };
+  saveSettings(false);
+}
 function forgeSamplerList() { return arr(FORGE_PAINT.samplers).length ? FORGE_PAINT.samplers : FORGE_SAMPLERS_FALLBACK; }
+function forgeModelOptions() {
+  const cur = String(forgeCfg().model || '');
+  const story = picCheckpoint();
+  const names = arr(FORGE_PAINT.models).map(x => String(x?.title || x?.model_name || '')).filter(Boolean);
+  if (cur && !names.includes(cur)) names.unshift(cur);
+  return [`<option value="" ${cur ? '' : 'selected'}>Story model${story ? ' — ' + esc(shortModel(story).slice(0, 34)) : ''}</option>`]
+    .concat(names.map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(shortModel(n).slice(0, 48))}</option>`)).join('');
+}
+/* every checkpoint this Forge install can load */
+async function forgeLoadModels() {
+  if (FORGE_PAINT.modelsAsked) return;
+  FORGE_PAINT.modelsAsked = true;
+  try {
+    const r = await fetch(forgeUrl() + '/sdapi/v1/sd-models');
+    if (!r.ok) return;
+    const list = arr(await r.json()).filter(x => x && (x.title || x.model_name));
+    if (!list.length) return;
+    FORGE_PAINT.models = list;
+    const sel = $('#forgePaintModel'); if (sel) sel.innerHTML = forgeModelOptions();
+  } catch { FORGE_PAINT.modelsAsked = false; }
+}
 function forgeSamplerOptions() {
   const cur = String(forgeCfg().sampler || '');
   const list = forgeSamplerList().slice();
@@ -204,14 +244,14 @@ function forgePaintOutHTML() {
   if (FORGE_PAINT.img) {
     const u = FORGE_PAINT.used || {};
     return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px">
-      <p class="hint">seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}</p>
+      <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}</p>
       <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
       <p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Download this picture</a></p></div>`;
   }
   return '';
 }
 function forgePaintHTML() {
-  forgeLoadSamplers();
+  forgeLoadSamplers(); forgeLoadModels();
   const cfg = forgeCfg();
   return `<div class="card" id="forgePaintCard" style="max-width:760px;margin-top:16px">
     <b>Paint a picture from here</b>
@@ -219,16 +259,20 @@ function forgePaintHTML() {
     <label class="f"><span>Prompt — what should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
     <label class="f"><span>Negative prompt — what to keep out</span><textarea id="forgePaintNeg" rows="2" placeholder="e.g. daylight, modern clothing, crowds">${esc(cfg.neg)}</textarea></label>
     <div class="row wrap" style="gap:10px;align-items:flex-end">
+      <label class="f" style="min-width:240px;flex:1"><span>Model</span><select id="forgePaintModel">${forgeModelOptions()}</select></label>
+      <span class="hint" style="margin:0 0 6px;flex:none">Each model keeps its own steps, CFG and sampler.</span>
+      <label class="f" style="min-width:170px;flex:1"><span>Sampler</span><select id="forgePaintSampler">${forgeSamplerOptions()}</select></label>
+    </div>
+    <div class="row wrap" style="gap:10px;align-items:flex-end">
       <label class="f" style="width:96px"><span>Steps</span><input type="number" id="forgePaintSteps" min="1" max="150" value="${esc(String(cfg.steps))}"></label>
       <label class="f" style="width:96px"><span>CFG</span><input type="number" id="forgePaintCfg" min="1" max="30" step="0.5" value="${esc(String(cfg.cfg))}"></label>
-      <label class="f" style="min-width:180px;flex:1"><span>Sampler</span><select id="forgePaintSampler">${forgeSamplerOptions()}</select></label>
       <label class="f" style="width:132px"><span>Shape</span><select id="forgePaintShape">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:120px"><span>Seed</span><input type="text" id="forgePaintSeed" inputmode="numeric" placeholder="random" value="${esc(String(cfg.seed || ''))}"></label>
     </div>
     <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
       <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
       ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
-      <span class="hint" style="margin:0">${esc(FORGE_PRESETS[forgePresetKey()]?.label?.split(' — ')[0] || 'Forge preset')}${picCheckpoint() ? ' · ' + esc(picCheckpoint().replace(/\.safetensors$/i, '').slice(0, 28)) : ''} · seed ${cfg.seed ? esc(String(cfg.seed)) : 'random'}</span>
+      <span class="hint" style="margin:0">${esc(FORGE_PRESETS[forgePresetKey(cfg.model || undefined)]?.label?.split(' — ')[0] || 'Forge preset')}${(cfg.model || picCheckpoint()) ? ' · ' + esc(shortModel(cfg.model || picCheckpoint()).slice(0, 28)) : ''} · seed ${cfg.seed ? esc(String(cfg.seed)) : 'random'}</span>
     </div>
     <div id="forgePaintOut">${forgePaintOutHTML()}</div></div>`;
 }
@@ -243,11 +287,11 @@ async function forgePaint() {
   cfg.sampler = $('#forgePaintSampler')?.value || cfg.sampler;
   cfg.shape = $('#forgePaintShape')?.value || 'portrait';
   cfg.seed = String($('#forgePaintSeed')?.value || '').trim();
+  cfg.model = $('#forgePaintModel')?.value || '';
   forgeCfgSave();
+  if (cfg.model) forgeModelCfgSave(cfg.model, cfg);   /* these numbers stay with this model */
   const body = forgePaintBody(cfg, prompt);
-  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height };
-  const model = picCheckpoint();
-  if (model) { body.override_settings = { sd_model_checkpoint: model }; body.override_settings_restore_afterwards = false; }
+  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '' };
   FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.saved = '';
   const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
   redraw();

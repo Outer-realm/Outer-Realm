@@ -338,6 +338,17 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'forgeUrlIn') { LS.set('iq.forgeUrl', el.value.trim().replace(/\/+$/, '')); LOCAL.fail = {}; return; }
+  if (el.id === 'forgePaintModel') {   /* a new model brings its own steps, CFG and sampler */
+    const cfg = forgeCfg();
+    FORGE_PAINT.prompt = String($('#forgePaintPrompt')?.value ?? FORGE_PAINT.prompt ?? '');
+    cfg.neg = String($('#forgePaintNeg')?.value ?? cfg.neg ?? '');
+    cfg.model = el.value;
+    const t = forgeModelCfg(cfg.model);
+    cfg.steps = t.steps; cfg.cfg = t.cfg; cfg.sampler = t.sampler;
+    forgeCfgSave();
+    const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML();
+    return;
+  }
   if (el.dataset.pvoice) { const p = arr(cur()?.party).find(x => x.id === el.dataset.pvoice); if (p) { const fld = engine() === 'pc' ? 'vPC' : 'vDev'; if (el.value) p[fld] = el.value; else delete p[fld]; if (fld === 'vDev') p.ttsVoice = el.value; touch(cur()); speak(`${p.name} here. This is how I sound.`, voiceOf(cur(), p, p.name)); } return; }
   if (el.dataset.conn) {   /* model typed or picked from the list */
     const c = conns().find(x => x.id === el.dataset.conn); if (!c) return;

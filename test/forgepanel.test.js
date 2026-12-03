@@ -20,7 +20,7 @@ const slice = (from, to) => {
 const APP = [
   slice('const FORGE_PRESETS', 'const PHOTO_STYLE'),
   slice('function forgePresetKey', '/* A saved Lightning preset'),
-  ';globalThis.__fp = { forgePaintBody, forgePanelDefault };'
+  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults };'
 ].join('\n');
 
 const ctx = vm.createContext({
@@ -33,7 +33,7 @@ const ctx = vm.createContext({
   picCheckpoint: () => 'PornMaster-Pro-SDXL-V8-VAE.safetensors'
 });
 vm.runInContext(APP, ctx, { filename: 'images.js' });
-const { forgePaintBody, forgePanelDefault } = ctx.__fp;
+const { forgePaintBody, forgePanelDefault, forgeModelDefaults } = ctx.__fp;
 
 let pass = 0, fail = 0;
 function is(name, got, want) {
@@ -89,6 +89,33 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('a seed of 0 is a real seed', forgePaintBody(cfg({ seed: '0' }), 'p').seed, 0);
   is('an unknown shape falls back to portrait', [forgePaintBody(cfg({ shape: 'nope' }), 'p').width, forgePaintBody(cfg({ shape: 'nope' }), 'p').height], [896, 1152]);
   is('no panel config at all still builds a request', forgePaintBody(null, 'a door').steps, 25);
+}
+
+/* ---------- the model itself ---------- */
+{
+  const b = forgePaintBody(cfg({ model: 'BigLovePhoto5.safetensors [2779d9cf63]' }), 'a doorway');
+  is('the chosen model is the one loaded for this picture', b.override_settings.sd_model_checkpoint, 'BigLovePhoto5.safetensors [2779d9cf63]');
+  is('the story\'s own model is left alone afterwards', b.override_settings_restore_afterwards, false);
+  is('no model picked uses the story model', forgePaintBody(cfg({ model: '' }), 'p').override_settings.sd_model_checkpoint, 'PornMaster-Pro-SDXL-V8-VAE.safetensors');
+  is('a model the panel does not know still works', forgePaintBody(cfg({ model: 'brand-new.safetensors' }), 'p').override_settings.sd_model_checkpoint, 'brand-new.safetensors');
+}
+
+/* ---------- settings that suit each model ---------- */
+{
+  const light = forgeModelDefaults('RealVisXL_V5.0_Lightning_fp16.safetensors');
+  is('a Lightning model gets few steps and low CFG', [light.steps, light.cfg], [6, 1.5]);
+  is('with a sampler that suits it', light.sampler, 'DPM++ SDE Karras');
+  is('turbo models count as fast too', forgeModelDefaults('sdxl_turbo.safetensors').steps, 6);
+  is('so do dmd models', forgeModelDefaults('model_dmd2.safetensors').cfg, 1.5);
+  const pony = forgeModelDefaults('ponyDiffusionV6XL.safetensors');
+  is('Pony wants its high CFG', [pony.steps, pony.cfg], [25, 7]);
+  const flux = forgeModelDefaults('flux1-dev.safetensors');
+  is('Flux runs at CFG 1', [flux.steps, flux.cfg], [20, 1]);
+  is('SD 1.5 realistic models get a milder CFG', forgeModelDefaults('Realistic_Vision_V5.1.safetensors').cfg, 5.5);
+  is('a plain SDXL model gets the standard numbers', forgeModelDefaults('SDXL_base_1.0.safetensors').cfg, 6);
+  is('no model named falls back to the story model', forgeModelDefaults('').cfg, 6);
+  is('a model brings its own steps when the panel has none', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').steps, 6);
+  is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
