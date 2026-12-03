@@ -13,7 +13,7 @@ Object.assign(ICON, {
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'
 });
 const LOGO = `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-24 16 16)"/><circle cx="16" cy="16" r="4.5" fill="currentColor"/><circle cx="26.5" cy="10" r="1.8" fill="currentColor"/></svg>`;
-const HOME_TABS = { games: ['swords', 'Games'], pals: ['heart', 'Companions'], discover: ['compass', 'Campaigns'], chars: ['person', 'Characters'], gallery: ['image', 'Gallery'] };
+const HOME_TABS = { games: ['swords', 'Games'], pals: ['heart', 'Companions'], discover: ['compass', 'Campaigns'], chars: ['person', 'Characters'], gallery: ['image', 'Gallery'], forge: ['panel', 'Forge'] };
 
 function topNavHTML(active) {
   return `<header class="topnav">
@@ -47,7 +47,7 @@ function situationOf(c) {
 function renderLibrary() {
   S.view = 'library'; musicScene(null);
   const tab = HOME_TABS[S.homeTab] ? S.homeTab : 'games';
-  const body = tab === 'pals' ? palsHomeHTML() : tab === 'discover' ? discoverHTML() : tab === 'chars' ? charsHTML() : tab === 'gallery' ? homeGalleryHTML() : gamesHTML();
+  const body = tab === 'pals' ? palsHomeHTML() : tab === 'discover' ? discoverHTML() : tab === 'chars' ? charsHTML() : tab === 'gallery' ? homeGalleryHTML() : tab === 'forge' ? forgeHTML() : gamesHTML();
   app().innerHTML = `<div class="home">${topNavHTML(tab)}<main class="hmain">
     ${!textReady() ? `<div class="card notice"><b>Welcome to ${APP}! Let's get you set up.</b><p class="hint" style="color:var(--ink)">About five minutes: connect your AI (your own PC with Ollama, or a free key), and optionally Google Drive.</p><div class="row" style="margin-top:12px"><button class="btn white" data-act="setup">${icon('spark')} Start setup</button>${Drive.configured() && /^https?:/.test(location.protocol) ? `<button class="btn" data-act="sync">${icon('cloud')} I've set up before: connect Drive</button>` : ''}</div></div>` : ''}
     ${body}
@@ -154,6 +154,43 @@ function discoverHTML() {
     <div class="ccards">${list.map(card).join('')}${customCard}</div>`;
 }
 
+/* ---------- Forge (the picture engine's own page, mirrored) ---------- */
+/* 7860 is Forge itself; 7861 is the helper in front of it, so a saved helper address becomes the page behind it. */
+function forgeUiUrl() {
+  const saved = String(LS.get('iq.forgeUi', '') || '').trim().replace(/\/+$/, '');
+  if (saved) return saved;
+  const helper = String(LS.get('iq.forgeUrl', '') || '').trim().replace(/\/+$/, '');
+  const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?$/i.test(helper);
+  if (local) return helper.replace(/:7861$/, ':7860');
+  return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
+}
+function forgeHTML() {
+  const url = forgeUiUrl();
+  const here = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname) || location.protocol === 'file:';
+  /* a PC-only address can only be framed on the PC; a Tailscale or other address works anywhere */
+  const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])/i.test(url);
+  const canFrame = here || !local;
+  /* Forge's page is several megabytes, so it is never pulled in until it is asked for: it would otherwise
+     hold the whole page up every time this tab opens (and on a phone it isn't reachable at all). */
+  const body = !canFrame
+    ? `<div class="card"><b>This device can't see your PC's Forge.</b><p class="hint" style="color:var(--ink)">The mirror only opens on the PC itself, because Forge listens on that computer's <code>127.0.0.1</code>. On the phone, give Forge a Tailscale address (<code>tailscale serve --bg --https=7860 http://localhost:7860</code> on the PC) and put that address in the box above — then this page mirrors it here too.</p><p class="hint">Address saved for this device: <code>${esc(url)}</code></p></div>`
+    : S.forgeLoaded
+      ? `<iframe id="forgeFrame" src="${esc(url)}" title="Forge" style="width:100%;height:calc(100vh - 250px);min-height:520px;border:0;border-radius:14px;background:#0e0e12"></iframe>
+    <p class="hint">If it stays blank, Forge isn't running (<code>Start Outer Realm.bat</code> on the PC), or it refuses to be shown inside another page — <b>Open in a tab</b> always works. Forge's own window takes a few seconds to draw the first time.</p>`
+      : `<div class="card" style="max-width:640px"><b>Forge's own window, inside ${APP}</b>
+    <p class="hint" style="color:var(--ink)">Loading it pulls in Forge's whole interface, which takes a moment; it stays in this page from then on. You can keep playing while it draws.</p>
+    <div class="row wrap" style="margin-top:10px"><button class="btn white" data-act="forgeload">${icon('image')} Load Forge here</button><button class="btn sm ghost" data-act="forgeopen">Open in a tab instead</button></div>
+    <p class="hint" style="margin-top:10px">Address: <code>${esc(url)}</code> — change it above if your PC answers somewhere else.</p></div>`;
+  return `<div class="hhead"><h1>Forge <span class="count">pictures</span></h1>
+    <div class="row wrap" style="gap:8px;align-items:center">
+      <label class="search" style="min-width:260px">${icon('globe')}<input type="text" id="forgeUiUrl" value="${esc(url)}" placeholder="http://127.0.0.1:7860" spellcheck="false"></label>
+      <button class="btn sm" data-act="forgereload">${icon('redo')} Reload</button>
+      <button class="btn sm ghost" data-act="forgeopen">${icon('image')} Open in a tab</button>
+    </div></div>
+    <p class="hint" style="margin:0 0 10px">Your PC's Forge window, mirrored inside ${APP}. Everything you generate there lands in the Gallery like any other picture.</p>
+    ${body}`;
+}
+
 /* ---------- Characters (everyone you've played) ---------- */
 function charsHTML() {
   const rows = [];
@@ -189,10 +226,18 @@ function homeAction(act, el) {
     case 'scenplay': { const sc = SCENARIOS.find(s => s.id === el.dataset.id) || SCENARIOS[0]; S.draft = newDraft(sc); S.draft.mode = 'solo'; S.addingPlayer = null; S.replacing = null; renderNew(); return true; }
     case 'lightbox': { let ref = null; try { ref = el.dataset.ref ? JSON.parse(el.dataset.ref) : null; } catch {} openLightbox(el.dataset.src, el.dataset.cap, ref); return true; }
     case 'galsel': S.galSel = el.dataset.k || ''; renderLibrary(); return true;
+    case 'forgeload': S.forgeLoaded = true; renderLibrary(); return true;
+    case 'forgereload': { const f = $('#forgeFrame'); if (f) { f.src = forgeUiUrl(); } else renderLibrary(); return true; }
+    case 'forgeopen': window.open(forgeUiUrl(), '_blank', 'noopener'); return true;
     case 'galnsfw': S.galNsfw = !S.galNsfw; renderLibrary(); return true;
   }
   return false;
 }
+document.addEventListener('change', e => {
+  if (e.target.id !== 'forgeUiUrl') return;
+  LS.set('iq.forgeUi', e.target.value.trim());
+  const f = $('#forgeFrame'); if (f) f.src = forgeUiUrl(); else renderLibrary();
+});
 document.addEventListener('input', e => {
   if (e.target.id === 'gameQ') { S.gameQ = e.target.value; const pos = e.target.selectionStart; renderLibrary(); const i = $('#gameQ'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }
   else if (e.target.id === 'ratingFilter') { S.ratingFilter = e.target.value; renderLibrary(); }
@@ -202,4 +247,5 @@ document.addEventListener('input', e => {
   else if (e.target.id === 'gameSort') { S.gameSort = e.target.value; renderLibrary(); }
   else if (e.target.id === 'charSort') { S.charSort = e.target.value; renderLibrary(); }
   else if (e.target.id === 'palSort') { S.palSort = e.target.value; renderLibrary(); }
+  else if (e.target.id === 'forgeUiUrl') { LS.set('iq.forgeUi', e.target.value.trim()); }
 });

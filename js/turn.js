@@ -116,6 +116,14 @@ async function gmTurn(opts = {}) {
     const wantRef = aiOn('referee') && !isCompanion(c) && !opts.cont && !opts.noRoll && trig?.role === 'player' && !trig.hidden && !trig.ooc;
     const wantScout = scoutOn() && !opts.cont && trig?.role === 'player' && !trig.hidden && !trig.ooc && scoutWorth(c, trig.text);
     if (wantRef || wantScout) { msg.phase = wantRef ? 'Deciding whether this needs a roll…' : 'Thinking…'; renderLog(true); }
+    /* the private plan only feeds the writer, so start it here and let it run beside the referee, the
+       web scout and the lookup instead of costing the turn another round trip of its own */
+    const planCtl = new AbortController();
+    const stopPlan = () => planCtl.abort();
+    if (signal.aborted) planCtl.abort(); else signal.addEventListener('abort', stopPlan, { once: true });
+    const planOn = aiOn('deliberate') && !isOOC;
+    const planP = planOn ? chat(planMessages(msgs), { stream: false, signal: planCtl.signal, maxTokens: 240, temperature: 0.5 })
+      .then(t => stripThink(t).trim()).catch(e => { if (e.name !== 'AbortError') console.warn('Plan step failed', e); return ''; }) : Promise.resolve('');
     const [refRes, scoutRes] = await Promise.allSettled([
       wantRef ? refereeCall(c, trig.gm || trig.text, signal) : null,
       wantScout ? scoutWeb(c, trig.gm || trig.text, signal) : null
@@ -125,6 +133,8 @@ async function gmTurn(opts = {}) {
     lap('referee');
     /* a roll is needed: ask for it right away. The GM writes one scene afterwards, with the result. */
     if (refCheck) {
+      planCtl.abort();   /* a roll comes first: the plan for this scene is not needed yet */
+      signal.removeEventListener?.('abort', stopPlan);
       const ck = normCheck(refCheck, c);
       msg.text = ''; msg.rollAsk = true; msg.check = ck; msg.notes = []; msg.choices = []; delete msg.streaming; delete msg.phase;
       msg.before = snapshot(c);
@@ -149,13 +159,13 @@ async function gmTurn(opts = {}) {
       } catch (e) { if (e.name === 'AbortError') throw e; console.warn('Web lookup failed', e); }
       lap('lookup');
     }
-    /* 2. optional private plan */
-    if (aiOn('deliberate') && !isOOC) {
-      msg.phase = `${gmOf(c).name} is planning the scene…`; renderLog(true);
-      try {
-        const plan = stripThink(await chat(planMessages(msgs), { stream:false, signal, maxTokens:300, temperature:0.5 })).trim();
-        if (plan) { c.lastPlan = plan.slice(0, 2000); msgs = withPlan(msgs, c.lastPlan); }
-      } catch (e) { if (e.name === 'AbortError') throw e; console.warn('Plan step failed', e); }
+    /* 2. optional private plan: already running since the top of the turn — take whatever it has */
+    if (planOn) {
+      if (msg.phase == null) { msg.phase = `${gmOf(c).name} is planning the scene…`; renderLog(true); }
+      const plan = await planP;
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+      if (plan) { c.lastPlan = plan.slice(0, 2000); msgs = withPlan(msgs, c.lastPlan); }
+      signal.removeEventListener?.('abort', stopPlan);
     }
     /* 3. the writer: story text only, one short beat */
     msg.phase = ''; renderLog(true);
@@ -163,8 +173,8 @@ async function gmTurn(opts = {}) {
     const doneBump = slowBump('reply');   /* a scene far past the model's normal frees the picture model's memory */
     let raw;
     try {
-      raw = await chat(msgs, { stream: !!S.settings.text.stream, signal, maxTokens: wt, onToken: full => streamPaint(msg, full) });
-      if (!stripThink(raw).trim()) raw = await chat(msgs, { stream:false, signal, maxTokens: wt });
+      raw = await chat(msgs, { stream: !!S.settings.text.stream, signal, maxTokens: wt, frequencyPenalty: 0.3, presencePenalty: 0.25, onToken: full => streamPaint(msg, full) });
+      if (!stripThink(raw).trim()) raw = await chat(msgs, { stream:false, signal, maxTokens: wt, frequencyPenalty: 0.3, presencePenalty: 0.25 });
     } finally { doneBump(); }
     const { narration, state: writerState } = parseGM(raw);
     if (!narration) throw new Error('The AI sent back an empty reply. Tap Retry, or try a different model.');

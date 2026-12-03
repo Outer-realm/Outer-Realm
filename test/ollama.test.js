@@ -75,7 +75,7 @@ const ask = (h, model, opts = {}) => h.ai.chatOne(ollama(model), [{ role: 'user'
     is('the base URL loses its /v1', c.url === 'http://localhost:11434/api/chat', c.url);
     is('the reply text comes back', out === 'ok', JSON.stringify(out));
     is('temperature 0.85', c.body.options.temperature === 0.85, c.body.options.temperature);
-    is('repeat_penalty 1.12', c.body.options.repeat_penalty === 1.12, c.body.options.repeat_penalty);
+    is('repeat_penalty 1.2 keeps a small model from circling one image', c.body.options.repeat_penalty === 1.2, c.body.options.repeat_penalty);
     is('companion mode asks for 4096 context', c.body.options.num_ctx === 4096, c.body.options.num_ctx);
     is('the reply budget is num_predict', c.body.options.num_predict === 400, c.body.options.num_predict);
     is('no OpenAI fields leak in', !('max_tokens' in c.body) && !('response_format' in c.body) && !('reasoning_effort' in c.body));

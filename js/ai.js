@@ -228,7 +228,7 @@ async function ollamaPull(base, name) {
     return false;
   }
 }
-async function chatOne(conn, messages, { stream = false, onToken, signal, maxTokens, temperature, model, json, frequencyPenalty, timeout } = {}) {
+async function chatOne(conn, messages, { stream = false, onToken, signal, maxTokens, temperature, model, json, frequencyPenalty, presencePenalty, timeout } = {}) {
   const t = S.settings.text;
   const headers = { 'Content-Type':'application/json' };
   if (conn.apiKey) headers.Authorization = 'Bearer ' + conn.apiKey.trim();
@@ -248,8 +248,10 @@ async function chatOne(conn, messages, { stream = false, onToken, signal, maxTok
   messages = fitContext(messages, ctx, maxOut);
   let url, body;
   if (local) {
-    const options = { temperature: temp, repeat_penalty: 1.12, num_ctx: ctx, num_predict: maxOut };
+    /* 1.2 is what stops a 4B model circling the same image or sentence for a whole scene */
+    const options = { temperature: temp, repeat_penalty: 1.2, num_ctx: ctx, num_predict: maxOut };
     if (frequencyPenalty != null) options.frequency_penalty = frequencyPenalty;
+    if (presencePenalty != null) options.presence_penalty = presencePenalty;
     /* think:false keeps a reasoning build (qwen3.5) from spending the whole reply budget on a monologue;
        it answers in character at once, which is what a companion chat and a JSON rule step both need */
     body = { model: sendModel, messages, stream, keep_alive: '10m', think: false, options };
@@ -260,6 +262,7 @@ async function chatOne(conn, messages, { stream = false, onToken, signal, maxTok
     if (json && conn.preset === 'gemini') body.response_format = { type: 'json_object' };
     /* small JSON steps can fall into a token loop; a light penalty breaks it */
     if (frequencyPenalty != null) body.frequency_penalty = frequencyPenalty;
+    if (presencePenalty != null) body.presence_penalty = presencePenalty;
     if (conn.preset === 'openrouter') { body.reasoning = { effort: 'low', exclude: true }; body.max_tokens = maxOut + 1200; }
     if (conn.preset === 'gemini' && /gemini-[3-9]|gemini-.*latest/.test(body.model)) { body.reasoning_effort = 'low'; body.max_tokens = maxOut + 1200; }
     url = conn.baseUrl.trim().replace(/\/+$/, '') + '/chat/completions';
@@ -431,6 +434,7 @@ PLAYER AGENCY — THE MOST IMPORTANT RULE
 
 STORY
 - Narrate in second person ("you"), present tense, vivid but tight: usually 2-4 short paragraphs. Give NPCs distinct voices and real dialogue.
+- Never repeat yourself: no description, simile, sentence opening, gesture or line of dialogue you have already used in this story, and never open by recapping the scene that just ended. Start on something new. If a phrase feels familiar, write a different one.
 - Make the place and the people in it concrete: what the player sees, hears and smells, and how each NPC answers, moves and looks. Track the player's choices, stats, gear and standing positions as the sheet above reports them, and never contradict them.
 - Plain prose only: no bullet points, no numbered lists, no headers, no bold labels, no "What do you do?" line. Close on a clear moment the player can act on.
 - PINNED FACTS are always true: never contradict them.
