@@ -351,7 +351,9 @@ document.addEventListener('change', e => {
     cfg.neg = String($('#forgePaintNeg')?.value ?? cfg.neg ?? '');
     cfg.model = el.value;
     const t = forgeModelCfg(cfg.model);
-    cfg.steps = t.steps; cfg.cfg = t.cfg; cfg.sampler = t.sampler;
+    cfg.steps = t.steps; cfg.cfg = t.cfg; cfg.sampler = t.sampler; cfg.scheduler = t.scheduler;
+    if (t.shape) cfg.shape = t.shape;   /* Big Love XL opens square 896, as in Forge */
+    if (t.hires !== undefined) cfg.hires = t.hires;
     forgeCfgSave();
     const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML();
     return;

@@ -6,7 +6,29 @@ const FORGE_PRESETS = {
   sd15:      { label:'SD 1.5 — fastest, smaller pictures', base:'15', steps:25, cfg:6, sampler:'DPM++ 2M', scheduler:'Karras' }
 };
 /* SDXL-native 1-megapixel shapes: a portrait by default, no square crop of a tall picture */
-const FORGE_SIZES = { xl: { portrait:[896,1152], square:[1024,1024], tall:[832,1216], landscape:[1216,832], wide:[1344,768] }, '15': { portrait:[512,768], square:[512,512], tall:[512,768], landscape:[768,512], wide:[896,512] } };
+const FORGE_SIZES = { xl: { portrait:[896,1152], square:[1024,1024], sq896:[896,896], tall:[832,1216], landscape:[1216,832], wide:[1344,768] }, '15': { portrait:[512,768], square:[512,512], sq896:[512,512], tall:[512,768], landscape:[768,512], wide:[896,512] } };
+/* Forge keeps the sampling method and the schedule type in two separate boxes, and the panel does the same:
+   the method is the sampler (DPM++ SDE), the schedule is how the steps are spaced (Karras). */
+const FORGE_SCHEDULES = [
+  ['automatic', 'Automatic'], ['uniform', 'Uniform'], ['karras', 'Karras'], ['exponential', 'Exponential'],
+  ['polyexponential', 'Polyexponential'], ['sgm_uniform', 'SGM Uniform'], ['kl_optimal', 'KL Optimal'],
+  ['align_your_steps', 'Align Your Steps'], ['simple', 'Simple'], ['normal', 'Normal'], ['ddim', 'DDIM'],
+  ['beta', 'Beta'], ['turbo', 'Turbo']
+];
+const FORGE_SAMPLER_NAMES = ['DPM++ 2M SDE Heun', 'DPM++ 2M SDE', 'DPM++ 2M', 'DPM++ SDE', 'DPM++ 2S a', 'DPM++ 3M SDE', 'DPM2 a', 'DPM2', 'DPM fast', 'DPM adaptive', 'Euler a', 'Euler', 'LMS', 'Heun', 'HeunPP2', 'IPNDM_V', 'IPNDM', 'DEIS', 'DDIM CFG++', 'DDIM', 'PLMS', 'UniPC', 'LCM', 'DDPM', 'Restart'];
+function forgeScheduleKey(name) {
+  const n = String(name || '').trim().toLowerCase();
+  const hit = FORGE_SCHEDULES.find(([k, l]) => k === n || l.toLowerCase() === n);
+  return hit ? hit[0] : '';
+}
+const forgeScheduleLabel = key => (FORGE_SCHEDULES.find(([k]) => k === String(key || '').toLowerCase()) || FORGE_SCHEDULES[0])[1];
+/* "DPM++ 2M SDE Karras" (an older saved panel) -> method "DPM++ 2M SDE" + schedule "karras" */
+function forgeSamplerSplit(value, fallback = 'DPM++ 2M') {
+  const v = String(value || '').trim();
+  const name = FORGE_SAMPLER_NAMES.slice().sort((a, b) => b.length - a.length).find(n => v.toLowerCase().startsWith(n.toLowerCase()));
+  if (!name) return { sampler: v || fallback, scheduler: '' };
+  return { sampler: name, scheduler: forgeScheduleKey(v.slice(name.length).trim()) };
+}
 const FORGE_NEG = 'cartoon, anime, illustration, painting, drawing, sketch, 3d render, cgi, plastic skin, airbrushed, deformed, disfigured, extra fingers, bad hands, bad anatomy, blurry, lowres, watermark, text, logo, signature, jpeg artifacts';
 /* the two content modes, as prompt and negative additions (JS/safety words never reach the NSFW negative) */
 const POS_SAFE = 'candid photo, natural lighting, detailed skin texture, 8k uhd';
@@ -30,18 +52,23 @@ function forgeBodyNeg(neg, safe) {
    A 6-step Lightning model and a 25-step SDXL model want different steps and CFG, so each model keeps its own
    numbers. These are the starting values; whatever the player changes becomes that model's own. */
 const FORGE_MODEL_TUNING = [
-  { re: /flux/i, steps: 20, cfg: 1, sampler: 'Euler' },
-  { re: /lightning|turbo|hyper|dmd|lcm|sdxl[-_ ]?light/i, steps: 6, cfg: 1.5, sampler: 'DPM++ SDE Karras' },
-  { re: /pony/i, steps: 25, cfg: 7, sampler: 'DPM++ 2M Karras' },
+  { re: /flux/i, steps: 20, cfg: 1, sampler: 'Euler', scheduler: 'Simple' },
+  { re: /lightning|turbo|hyper|dmd|lcm|sdxl[-_ ]?light/i, steps: 6, cfg: 1.5, sampler: 'DPM++ SDE', scheduler: 'Karras' },
+  /* Big Love XL is a 12-step build: the numbers its own Forge window paints well with, square as in Forge */
+  { re: /big.?love/i, steps: 12, cfg: 3, sampler: 'DPM++ SDE', scheduler: 'Karras', shape: 'sq896', hires: false },
+  { re: /pony/i, steps: 25, cfg: 7, sampler: 'DPM++ 2M', scheduler: 'Karras' },
   /* PornMaster's own numbers, the ones that paint properly in Forge's window */
-  { re: /porn.?master/i, steps: 30, cfg: 5.7, sampler: 'DPM++ 2M SDE Karras' },
-  { re: /sd[-_ ]?1\.?5|sd15|v1-5|realistic[-_ ]?vision|epicrealism|dreamshaper(?!.*xl)/i, steps: 25, cfg: 5.5, sampler: 'DPM++ 2M Karras' },
-  { re: /./, steps: 25, cfg: 6, sampler: 'DPM++ 2M Karras' }
+  { re: /porn.?master/i, steps: 30, cfg: 5.7, sampler: 'DPM++ 2M SDE', scheduler: 'Karras' },
+  { re: /sd[-_ ]?1\.?5|sd15|v1-5|realistic[-_ ]?vision|epicrealism|dreamshaper(?!.*xl)/i, steps: 25, cfg: 5.5, sampler: 'DPM++ 2M', scheduler: 'Karras' },
+  { re: /./, steps: 25, cfg: 6, sampler: 'DPM++ 2M', scheduler: 'Karras' }
 ];
 function forgeModelDefaults(model) {
   const m = String(model === undefined || model === null || model === '' ? picCheckpoint() : model);
   const hit = FORGE_MODEL_TUNING.find(x => x.re.test(m)) || FORGE_MODEL_TUNING[FORGE_MODEL_TUNING.length - 1];
-  return { steps: hit.steps, cfg: hit.cfg, sampler: hit.sampler };
+  const out = { steps: hit.steps, cfg: hit.cfg, sampler: hit.sampler, scheduler: hit.scheduler };
+  if (hit.shape) out.shape = hit.shape;   /* Big Love opens square, like its own window */
+  if (hit.hires !== undefined) out.hires = hit.hires;
+  return out;
 }
 
 /* ---------- prompts kept for later ---------- */
@@ -63,16 +90,20 @@ function promptLibraryRemove(list, name) {
 /* ---------- the Forge tab's own controls (prompt, negative, steps, CFG, sampler, shape, seed) ---------- */
 function forgePanelDefault() {
   const P = FORGE_PRESETS[forgePresetKey()] || FORGE_PRESETS.lightning;
-  return { neg: '', model: '', steps: P.steps, cfg: P.cfg, sampler: [P.sampler, P.scheduler].filter(Boolean).join(' '), shape: 'portrait', seed: '', hires: false };
+  return { neg: '', model: '', steps: P.steps, cfg: P.cfg, sampler: P.sampler, scheduler: P.scheduler, shape: 'portrait', seed: '', batch: 1, hires: false };
 }
 /* builds exactly what /sdapi/v1/txt2img receives, with the player's negative prompt folded into the app's own */
 function forgePaintBody(cfg, prompt) {
   const c = cfg && typeof cfg === 'object' ? cfg : forgePanelDefault();
   const chosen = String(c.model || '').trim();
   const P = FORGE_PRESETS[forgePresetKey(chosen || undefined)] || FORGE_PRESETS.lightning;
-  const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[c.shape] || [896, 1152];
+  const SIZES = FORGE_SIZES[P.base] || FORGE_SIZES.xl;
+  const [W, H] = SIZES[c.shape] || SIZES.portrait;
   const seed = String(c.seed ?? '').trim();
-  const sampler = String(c.sampler || '').trim() || [P.sampler, P.scheduler].filter(Boolean).join(' ');
+  /* sampling method and schedule type are two boxes here, exactly as in Forge's own window */
+  const split = forgeSamplerSplit(c.sampler || P.sampler, P.sampler);
+  const sampler = split.sampler;
+  const scheduler = forgeScheduleKey(c.scheduler) || split.scheduler || forgeScheduleKey(P.scheduler) || 'automatic';
   /* the model picked in the panel wins; otherwise the story's own picture model */
   const model = chosen || picCheckpoint();
   /* Straight through, exactly as typed and nothing else: this panel is Forge's own prompt boxes.
@@ -85,7 +116,10 @@ function forgePaintBody(cfg, prompt) {
     steps: clamp(Math.round(Number(c.steps) || P.steps), 1, 150),
     cfg_scale: clamp(Number(c.cfg) || P.cfg, 1, 30),
     sampler_name: sampler,
-    batch_size: 1, n_iter: 1, send_images: true, save_images: false,
+    scheduler,
+    batch_size: 1,
+    n_iter: clamp(Math.round(Number(c.batch) || 1), 1, 8),
+    send_images: true, save_images: false,
     /* Hires fix: paint at the chosen size, then enlarge 1.5× and repaint at low denoise for clean detail.
        hr_additional_modules must be a list: Forge asks `'Use same choices' not in hr_additional_modules` and
        dies with "argument of type 'NoneType' is not iterable" when the field is missing. */

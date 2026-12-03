@@ -20,7 +20,7 @@ const slice = (from, to) => {
 const APP = [
   slice('const FORGE_PRESETS', 'const PHOTO_STYLE'),
   slice('function forgePresetKey', '/* A saved Lightning preset'),
-  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults, promptLibraryName, promptLibraryAdd, promptLibraryRemove };'
+  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove };'
 ].join('\n');
 
 const ctx = vm.createContext({
@@ -34,7 +34,7 @@ const ctx = vm.createContext({
   picCheckpoint: () => 'PornMaster-Pro-SDXL-V8-VAE.safetensors'
 });
 vm.runInContext(APP, ctx, { filename: 'images.js' });
-const { forgePaintBody, forgePanelDefault, forgeModelDefaults, promptLibraryName, promptLibraryAdd, promptLibraryRemove } = ctx.__fp;
+const { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove } = ctx.__fp;
 
 let pass = 0, fail = 0;
 function is(name, got, want) {
@@ -47,9 +47,10 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
 /* ---------- defaults come from the preset ---------- */
 {
   const d = forgePanelDefault();
-  is('a fresh panel follows the SDXL preset', [d.steps, d.cfg, d.sampler], [25, 6, 'DPM++ 2M Karras']);
+  is('a fresh panel follows the SDXL preset', [d.steps, d.cfg, d.sampler, d.scheduler], [25, 6, 'DPM++ 2M', 'Karras']);
   is('and starts as a portrait', d.shape, 'portrait');
   is('with a random seed', d.seed, '');
+  is('and one picture per press', d.batch, 1);
 }
 
 /* ---------- the four things the player controls ---------- */
@@ -58,9 +59,14 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('the prompt is sent', /a lantern-lit bridge/.test(b.prompt), true);
   is('and nothing the app likes is glued on', b.prompt, 'a lantern-lit bridge');
   is('the seed is honoured', b.seed, 777);
+  is('one picture by default', forgePaintBody(cfg(), 'p').n_iter, 1);
+  is('a batch count is passed to Forge', forgePaintBody(cfg({ batch: 4 }), 'p').n_iter, 4);
+  is('an absurd batch count is kept sane', forgePaintBody(cfg({ batch: 99 }), 'p').n_iter, 8);
+  is('and zero still means one', forgePaintBody(cfg({ batch: 0 }), 'p').n_iter, 1);
   is('steps are honoured', b.steps, 12);
   is('CFG is honoured', b.cfg_scale, 4.5);
   is('the sampler is honoured', b.sampler_name, 'Euler a');
+  is('the schedule goes in its own field, as in Forge', b.scheduler, 'karras');
   is('the shape sets the size', [b.width, b.height], [1216, 832]);
   is('one picture, returned inline', [b.batch_size, b.n_iter, b.send_images], [1, 1, true]);
 }
@@ -120,13 +126,21 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
 {
   const light = forgeModelDefaults('RealVisXL_V5.0_Lightning_fp16.safetensors');
   is('a Lightning model gets few steps and low CFG', [light.steps, light.cfg], [6, 1.5]);
-  is('with a sampler that suits it', light.sampler, 'DPM++ SDE Karras');
+  is('with a sampler that suits it', [light.sampler, light.scheduler], ['DPM++ SDE', 'Karras']);
   is('turbo models count as fast too', forgeModelDefaults('sdxl_turbo.safetensors').steps, 6);
   is('so do dmd models', forgeModelDefaults('model_dmd2.safetensors').cfg, 1.5);
   const pony = forgeModelDefaults('ponyDiffusionV6XL.safetensors');
   is('Pony wants its high CFG', [pony.steps, pony.cfg], [25, 7]);
   const pm = forgeModelDefaults('PornMaster-Pro-SDXL-V8-VAE.safetensors');
-  is('PornMaster gets the numbers that work in Forge itself', [pm.steps, pm.cfg, pm.sampler], [30, 5.7, 'DPM++ 2M SDE Karras']);
+  is('PornMaster gets the numbers that work in Forge itself', [pm.steps, pm.cfg, pm.sampler, pm.scheduler], [30, 5.7, 'DPM++ 2M SDE', 'Karras']);
+  /* Big Love XL: the settings its own Forge window uses — 12 steps, CFG 3, square */
+  const bl = forgeModelDefaults('BigLovePhoto5.safetensors [2779d9cf63]');
+  is('Big Love gets Forge\'s own numbers', [bl.steps, bl.cfg, bl.sampler, bl.scheduler], [12, 3, 'DPM++ SDE', 'Karras']);
+  is('and opens square', bl.shape, 'sq896');
+  is('with hires off', bl.hires, false);
+  const blBody = forgePaintBody({ ...cfg(), ...bl, model: 'BigLovePhoto5.safetensors [2779d9cf63]' }, 'a doorway');
+  is('so the picture is 896×896, no hires', [blBody.width, blBody.height, blBody.enable_hr], [896, 896, false]);
+  is('painted with DPM++ SDE and Karras', [blBody.sampler_name, blBody.scheduler], ['DPM++ SDE', 'karras']);
   const flux = forgeModelDefaults('flux1-dev.safetensors');
   is('Flux runs at CFG 1', [flux.steps, flux.cfg], [20, 1]);
   is('SD 1.5 realistic models get a milder CFG', forgeModelDefaults('Realistic_Vision_V5.1.safetensors').cfg, 5.5);
@@ -134,6 +148,20 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('no model named falls back to the story model, numbers and all', forgeModelDefaults(''), pm);
   is('a model brings its own steps when the panel has none', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').steps, 6);
   is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
+}
+
+/* ---------- sampling method and schedule type are two boxes, like Forge ---------- */
+{
+  const b = forgePaintBody(cfg({ sampler: 'DPM++ SDE', scheduler: 'karras' }), 'p');
+  is('method and schedule are sent separately', [b.sampler_name, b.scheduler], ['DPM++ SDE', 'karras']);
+  const expo = forgePaintBody(cfg({ sampler: 'DPM++ 2M SDE', scheduler: 'exponential' }), 'p');
+  is('another pair goes through as picked', [expo.sampler_name, expo.scheduler], ['DPM++ 2M SDE', 'exponential']);
+  const old = forgePaintBody(cfg({ sampler: 'DPM++ 2M SDE Karras', scheduler: '' }), 'p');
+  is('an older one-name sampler is split apart', [old.sampler_name, old.scheduler], ['DPM++ 2M SDE', 'karras']);
+  const split = forgeSamplerSplit('DPM++ 2M SDE Heun Karras');
+  is('the longest method name wins when splitting', [split.sampler, split.scheduler], ['DPM++ 2M SDE Heun', 'karras']);
+  is('Automatic is passed as its own choice', forgePaintBody(cfg({ sampler: 'Euler', scheduler: 'automatic' }), 'p').scheduler, 'automatic');
+  is('an empty schedule falls back to the preset\'s Karras', forgePaintBody(cfg({ sampler: 'Euler', scheduler: '' }), 'p').scheduler, 'karras');
 }
 
 /* ---------- the panel is Forge's own prompt boxes: nothing added, nothing cut ---------- */

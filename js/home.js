@@ -166,16 +166,22 @@ function forgeUiUrl() {
   return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
 }
 /* ---------- painting straight through the helper (works on a phone too) ---------- */
-const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false, models: null, modelsAsked: false };
+const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false, schedulers: null, models: null, modelsAsked: false };
 /* "RealVisXL_V5.0_Lightning_fp16.safetensors [a1b2c3d4]" -> the part a person reads */
 const shortModel = n => String(n || '').replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\.(safetensors|ckpt|pt|pth)$/i, '');
-const FORGE_SAMPLERS_FALLBACK = ['DPM++ 2M Karras', 'DPM++ SDE Karras', 'DPM++ 2M', 'Euler a', 'Euler', 'UniPC', 'DDIM', 'LMS'];
+const FORGE_SAMPLERS_FALLBACK = FORGE_SAMPLER_NAMES;
 /* the panel's settings, remembered between visits (prompt and negative included) */
 function forgeCfg() {
   if (!FORGE_PAINT.cfg) {
     let saved = null;
     try { saved = JSON.parse(LS.get('iq.forgeCfg', '') || 'null'); } catch { saved = null; }
     const cfg = { ...forgePanelDefault(), ...(saved && typeof saved === 'object' ? saved : {}) };
+    /* an older panel kept the sampler and the schedule as one name: split it into Forge's two boxes */
+    if (!forgeScheduleKey(cfg.scheduler)) {
+      const split = forgeSamplerSplit(cfg.sampler, forgePanelDefault().sampler);
+      cfg.sampler = split.sampler;
+      if (split.scheduler) cfg.scheduler = split.scheduler;
+    }
     /* A model the player has not tuned yet starts from the numbers that suit it, so a freshly
        picked checkpoint is not painted with the previous model's steps and CFG. */
     const key = String(cfg.model || '').trim();
@@ -194,7 +200,9 @@ function forgeTuningStore() {
 function forgeModelCfg(model) {
   const key = String(model || '').trim();
   const saved = key ? forgeTuningStore()[key] : null;
-  return { ...forgeModelDefaults(key), ...(saved && typeof saved === 'object' ? saved : {}) };
+  const t = { ...forgeModelDefaults(key), ...(saved && typeof saved === 'object' ? saved : {}) };
+  if (!forgeScheduleKey(t.scheduler)) { const split = forgeSamplerSplit(t.sampler); t.sampler = split.sampler; if (split.scheduler) t.scheduler = split.scheduler; }
+  return t;
 }
 /* prompts kept for later (saved with your settings, so the phone has them too) */
 function savedPrompts() {
@@ -210,7 +218,7 @@ function savedPromptOptions() {
 function forgeModelCfgSave(model, cfg) {
   const key = String(model || '').trim(); if (!key) return;
   const t = forgeTuningStore();
-  t[key] = { steps: cfg.steps, cfg: cfg.cfg, sampler: cfg.sampler };
+  t[key] = { steps: cfg.steps, cfg: cfg.cfg, sampler: cfg.sampler, scheduler: cfg.scheduler, shape: cfg.shape, hires: !!cfg.hires };
   saveSettings(false);
 }
 function forgeSamplerList() { return arr(FORGE_PAINT.samplers).length ? FORGE_PAINT.samplers : FORGE_SAMPLERS_FALLBACK; }
@@ -236,22 +244,32 @@ async function forgeLoadModels() {
   } catch { FORGE_PAINT.modelsAsked = false; }
 }
 function forgeSamplerOptions() {
-  const cur = String(forgeCfg().sampler || '');
+  const split = forgeSamplerSplit(forgeCfg().sampler, forgePanelDefault().sampler);
+  const cur = split.sampler;
   const list = forgeSamplerList().slice();
   if (cur && !list.includes(cur)) list.unshift(cur);
   return list.map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
-/* Forge's own sampler list, so the panel offers exactly what this install can paint with */
+function forgeSchedulerOptions() {
+  const cur = forgeScheduleKey(forgeCfg().scheduler) || 'automatic';
+  const list = arr(FORGE_PAINT.schedulers).length ? FORGE_PAINT.schedulers : FORGE_SCHEDULES;
+  return list.map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+}
+/* Forge's own sampler and schedule lists, so the panel offers exactly what this install can paint with */
 async function forgeLoadSamplers() {
   if (FORGE_PAINT.samplersAsked) return;
   FORGE_PAINT.samplersAsked = true;
   try {
     const r = await fetch(forgeUrl() + '/sdapi/v1/samplers');
-    if (!r.ok) return;
-    const list = arr(await r.json()).map(x => String(x?.name || '')).filter(Boolean);
-    if (!list.length) return;
-    FORGE_PAINT.samplers = list;
-    const sel = $('#forgePaintSampler'); if (sel) sel.innerHTML = forgeSamplerOptions();
+    if (r.ok) {
+      const list = arr(await r.json()).map(x => String(x?.name || '')).filter(Boolean);
+      if (list.length) { FORGE_PAINT.samplers = list; const sel = $('#forgePaintSampler'); if (sel) sel.innerHTML = forgeSamplerOptions(); }
+    }
+    const rs = await fetch(forgeUrl() + '/sdapi/v1/schedulers');
+    if (rs.ok) {
+      const list = arr(await rs.json()).map(x => [String(x?.name || ''), String(x?.label || x?.name || '')]).filter(([k]) => k);
+      if (list.length) { FORGE_PAINT.schedulers = list; const sel = $('#forgePaintScheduler'); if (sel) sel.innerHTML = forgeSchedulerOptions(); }
+    }
   } catch { FORGE_PAINT.samplersAsked = false; }
 }
 function forgePaintOutHTML() {
@@ -260,8 +278,9 @@ function forgePaintOutHTML() {
   if (FORGE_PAINT.img) {
     const u = FORGE_PAINT.used || {};
     return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px">
-      <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}${u.hires ? ' · hires ×1.5' : ''}</p>
-      <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
+      <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || '') + (u.scheduler ? ' · ' + u.scheduler : ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}${u.hires ? ' · hires ×1.5' : ''}</p>
+      <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>${FORGE_PAINT.count > 1 ? ` and ${FORGE_PAINT.count - 1} more in the same folder` : ''}` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
+      ${FORGE_PAINT.count > 1 ? `<p class="hint">${FORGE_PAINT.count} pictures — the first one is shown; all of them are in <code>pictures</code>.</p>` : ''}
       <p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Download this picture</a></p></div>`;
   }
   return '';
@@ -282,15 +301,20 @@ function forgePaintHTML() {
     <div class="row wrap" style="gap:10px;align-items:flex-end">
       <label class="f" style="min-width:240px;flex:1"><span>Model</span><select id="forgePaintModel">${forgeModelOptions()}</select></label>
       <span class="hint" style="margin:0 0 6px;flex:none">Each model keeps its own steps, CFG and sampler.</span>
-      <label class="f" style="min-width:170px;flex:1"><span>Sampler</span><select id="forgePaintSampler">${forgeSamplerOptions()}</select></label>
     </div>
     <div class="row wrap" style="gap:10px;align-items:flex-end">
+      <label class="f" style="min-width:180px;flex:1"><span>Sampling method</span><select id="forgePaintSampler">${forgeSamplerOptions()}</select></label>
+      <label class="f" style="min-width:150px;flex:1"><span>Schedule type</span><select id="forgePaintScheduler">${forgeSchedulerOptions()}</select></label>
       <label class="f" style="width:96px"><span>Steps</span><input type="number" id="forgePaintSteps" min="1" max="150" value="${esc(String(cfg.steps))}"></label>
       <label class="f" style="width:96px"><span>CFG</span><input type="number" id="forgePaintCfg" min="1" max="30" step="0.5" value="${esc(String(cfg.cfg))}"></label>
-      <label class="f" style="width:132px"><span>Shape</span><select id="forgePaintShape">${[['portrait','Portrait'],['square','Square'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    <div class="row wrap" style="gap:10px;align-items:flex-end">
+      <label class="f" style="width:148px"><span>Shape</span><select id="forgePaintShape">${[['portrait','Portrait 896×1152'],['square','Square 1024'],['sq896','Square 896'],['landscape','Landscape'],['wide','Wide']].map(([v, l]) => `<option value="${v}" ${cfg.shape === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:120px"><span>Seed</span><input type="text" id="forgePaintSeed" inputmode="numeric" placeholder="random" value="${esc(String(cfg.seed || ''))}"></label>
+      <label class="f" style="width:110px"><span>Batch count</span><input type="number" id="forgePaintBatch" min="1" max="8" value="${esc(String(cfg.batch || 1))}"></label>
     </div>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="forgePaintHires" ${cfg.hires ? 'checked' : ''}><span>Hires fix — paint again 1.5× larger for clean detail (about twice as slow)</span></label>
+    <p class="hint" style="margin:2px 0 0">Batch count paints that many pictures in a row; every one is saved in <code>pictures</code>, the first is shown here.</p>
     <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
       <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
       ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
@@ -307,14 +331,17 @@ async function forgePaint() {
   cfg.steps = Number($('#forgePaintSteps')?.value) || cfg.steps;
   cfg.cfg = Number($('#forgePaintCfg')?.value) || cfg.cfg;
   cfg.sampler = $('#forgePaintSampler')?.value || cfg.sampler;
+  cfg.scheduler = $('#forgePaintScheduler')?.value || cfg.scheduler;
   cfg.shape = $('#forgePaintShape')?.value || 'portrait';
   cfg.seed = String($('#forgePaintSeed')?.value || '').trim();
+  cfg.batch = clamp(Math.round(Number($('#forgePaintBatch')?.value) || 1), 1, 8);
   cfg.model = $('#forgePaintModel')?.value || '';
   cfg.hires = !!$('#forgePaintHires')?.checked;
   forgeCfgSave();
   if (cfg.model) forgeModelCfgSave(cfg.model, cfg);   /* these numbers stay with this model */
   const body = forgePaintBody(cfg, prompt);
-  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '', hires: !!body.enable_hr };
+  FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, scheduler: forgeScheduleLabel(body.scheduler), width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '', batch: body.n_iter, hires: !!body.enable_hr };
+  FORGE_PAINT.count = 0;
   FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.saved = '';
   const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
   redraw();
@@ -333,6 +360,7 @@ async function forgePaint() {
     const j = await r.json();
     const b64 = arr(j.images)[0];
     if (!b64) throw new Error('Forge sent the picture back empty.');
+    FORGE_PAINT.count = arr(j.images).length;
     FORGE_PAINT.img = String(b64).startsWith('data:') ? b64 : 'data:image/png;base64,' + b64;
   } catch (e) {
     FORGE_PAINT.err = /Failed to fetch|NetworkError|load failed/i.test(String(e.message))
