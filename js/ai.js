@@ -473,7 +473,7 @@ SHOPS AND MONEY
 
 REWARDS
 - ep_gain: 1 minor challenge, 2 real challenge, 3-5 major victory. tp_gain only for big story moments (rare).
-- "level_up": true only at a story milestone: the end of a chapter or a major turning point. Never more than once per milestone.
+- "level_up": true only at a story milestone: the end of a chapter or a major turning point. Never more than once per milestone, never mid-fight, and never because the player asked. The campaign arc says which levels each act owns: let an act end around the top of its band.
 
 LIVING WORLD
 - NPCs pursue their own goals, even off-screen. Bring back earlier places and people. Let time pass and the weather change. Follow the CAMPAIGN PLAN and THREATS but adapt to the player's choices.
@@ -564,6 +564,7 @@ function buildMessages(c) {
   sys.push('', 'TIME', timeLabel(c).replace(/ · /g, ', '));
   if (c.plan) sys.push('', "CAMPAIGN PLAN (hidden from the player: steer toward it and adapt to the player's choices)", c.plan);
   if (c.roadmap) sys.push('', roadmapPrompt(c));
+  if (c.roadmap && typeof arcPrompt === 'function') sys.push('', arcPrompt(c));
   if (c.planNotes.length) sys.push('', 'GM PRIVATE NOTES', ...c.planNotes.slice(-8).map(n => '- ' + n));
   if (c.threats.length) sys.push('', 'THREATS (hidden clocks: advance them when the player ignores them or things get worse; when one fills, it happens)', ...c.threats.map(t => `- ${t.name}: ${t.progress}/${t.max}${t.triggered ? ' (HAS HAPPENED)' : ''}, when full: ${t.effect}`));
   if (c.factions.length) sys.push('', 'FACTIONS (player standing: -5 hostile to +5 devoted)', ...c.factions.map(f => `- ${f.name}: ${fmt(f.rep)}${f.desc ? ', ' + f.desc : ''}`));
@@ -717,6 +718,7 @@ function buildWriterMessages(c) {
   if (c.secrets) sys.push('', 'GM SECRETS (never state them; let the player uncover them)', c.secrets.slice(0, 1500));
   if (c.plan) sys.push('', 'HIDDEN CAMPAIGN PLAN (steer toward it, adapt to the player)', c.plan.slice(0, 1200));
   if (c.roadmap) sys.push('', roadmapPrompt(c));
+  if (c.roadmap && typeof arcPrompt === 'function') sys.push('', arcPrompt(c));
   if (c.planNotes.length) sys.push(...c.planNotes.slice(-4).map(n => '- ' + n));
   const lore = loreForPrompt(c); if (lore) sys.push('', 'RESEARCHED FACTS (from real sources; stay consistent with them)', lore);
   if (c.summary) sys.push('', 'STORY SO FAR', c.summary);

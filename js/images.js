@@ -1260,7 +1260,7 @@ FIELDS
 - magic_cost: "free" where casters use magic freely (e.g. wizarding schools), "strain" where magic is costly or rare, "none" where the player has no magic.
 - art_style: a short phrase for an illustrator matching the world's look.
 - plan: 4-6 sentences of hidden campaign direction: likely twists, how the story will test the character, and a possible ending or two.
-- roadmap: the plot in 4 acts, as text. Each act on its own line as "Act 1: Short title | the act's goal", followed by 3-4 beats, each on a line starting "- ". Beats are things that can happen in the world (discoveries, arrivals, reveals, dangers), never things the player character must decide or do.
+- roadmap: the plot in 4-6 acts, as text. A campaign runs from level 1 to 20 and each act owns a band of roughly 4-5 levels, so write enough acts to fill that arc and make the last one a real ending. Each act on its own line as "Act 1: Short title | the act's goal", followed by 3-4 beats, each on a line starting "- ". Beats are things that can happen in the world (discoveries, arrivals, reveals, dangers), never things the player character must decide or do.
 - people: 5-7 key characters: {"name","text":"two sentences: who they are, what they want and what they hide, and how they talk","where","sex":"male|female","feel":"friendly|neutral|wary|hostile"}. Adults only. Include at least one ally, one rival and one who is not what they seem.
 - threats: 2-3 dangers that advance over time if ignored, each with max 4-8 and what happens when it fills.
 - factions: 3-5 groups with a one-line description of what they want.

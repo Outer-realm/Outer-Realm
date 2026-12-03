@@ -46,7 +46,7 @@ function roadmapPrompt(c) {
 function roadmapBookkeep(c) {
   const r = roadmapState(c); if (!r || r.finished) return { state: '', spec: '' };
   return {
-    state: `PLOT ACT NOW: Act ${r.i + 1}: ${r.act.title}${r.act.goal ? ' (' + r.act.goal + ')' : ''}. Beats not yet happened: ${r.left.join(' / ') || 'none'}`,
+    state: [`PLOT ACT NOW: Act ${r.i + 1}: ${r.act.title}${r.act.goal ? ' (' + r.act.goal + ')' : ''}. Beats not yet happened: ${r.left.join(' / ') || 'none'}`, typeof arcBookkeepLine === 'function' ? arcBookkeepLine(c) : ''].filter(Boolean).join('\n'),
     spec: '"roadmap": {"beats_done": ["copy the exact words of any listed beat that clearly happened in THIS scene"], "act_done": true only when the act\'s goal was clearly reached}'
   };
 }
@@ -62,6 +62,8 @@ function applyRoadmap(c, st, notes) {
   if (rm.act_done === true || allDone) {
     c.rmAct = r.i + 1;
     notes.push(c.rmAct >= r.acts.length ? { t: '📜 The final chapter is complete', k: 'gold' } : { t: `📜 Chapter ${c.rmAct + 1} begins`, k: 'gold' });
+    /* the act's level milestone: if the player closed it below the band, raise the level-up here */
+    if (typeof arcActMilestone === 'function') { const n = arcActMilestone(c, r.i); if (n) notes.push(n); }
   }
 }
 function roadmapProgressText(c) {

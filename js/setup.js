@@ -125,7 +125,8 @@ function journalHTML() {
       + (isCompanion(c) ? `<label class="f"><span>Companion style</span><select data-cbind="style">${Object.entries(COMP_STYLES).map(([k, v]) => `<option value="${k}" ${compStyle(c) === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>` : '')
       + cf('research.topic', 'Research topic (lookups during play search within this, e.g. "Harry Potter" or "Savannah 1868")')
       + `<label class="check"><input type="checkbox" data-act="researchtoggle" ${c.research?.auto !== false ? 'checked' : ''}><span>Look up new places, people and lore online during play</span></label>`
-      + `<label class="check"><input type="checkbox" data-act="combattoggle" ${c.combat ? 'checked' : ''}><span>In combat (tracks Momentum)</span></label>`;
+      + `<label class="check"><input type="checkbox" data-act="combattoggle" ${c.combat ? 'checked' : ''}><span>In combat (tracks Momentum)</span></label>`
+      + (typeof arcHTML === 'function' ? arcHTML(c) : '');
   }
   return [tabs, body];
 }
