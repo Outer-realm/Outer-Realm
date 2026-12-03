@@ -98,6 +98,18 @@ function arcActMilestone(c, actIndex) {
   arcLevelLogged(c, actIndex);
   return { t: `📜 Chapter complete at level ${p.level} — a level-up is waiting (the act runs to ${band.to})`, k: 'gold' };
 }
+/* moving the act by hand (Campaign tools → Next act / Previous act) takes the
+   same milestone path the bookkeeper's act_done takes, so a hand-advanced act
+   cannot close below its band without the level-up being raised. */
+function arcManualAdvance(c, dir) {
+  const acts = typeof parseRoadmap === 'function' ? parseRoadmap(c.roadmap) : [];
+  const n = acts.length; if (!n) return null;
+  const from = clamp(num(c.rmAct), 0, n);
+  const to = clamp(from + (num(dir) < 0 ? -1 : 1), 0, n);
+  c.rmAct = to;
+  if (to > from && typeof arcActMilestone === 'function') return arcActMilestone(c, from);
+  return null;
+}
 const arcActLabel = b => `Lv ${b.from}–${b.to}`;
 /* the Campaign tools card */
 function arcHTML(c) {

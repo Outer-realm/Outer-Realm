@@ -23,7 +23,7 @@ vm.runInContext(`
   const esc = s => String(s ?? '');
   ${parser}
   ${arcSrc}
-  ;globalThis.__arc = { arcBands, arcPlan, arcLeft, arcPrompt, arcBookkeepLine, arcActMilestone, arcLevelAllowed, arcLevelTaken, arcLevelRoom, arcLevelGap, arcLevelWhy, arcHTML, ARC_MAX_LEVEL, ARC_LU_GAP };
+  ;globalThis.__arc = { arcBands, arcPlan, arcLeft, arcPrompt, arcBookkeepLine, arcActMilestone, arcManualAdvance, arcLevelAllowed, arcLevelTaken, arcLevelRoom, arcLevelGap, arcLevelWhy, arcHTML, ARC_MAX_LEVEL, ARC_LU_GAP };
 `, ctx, { filename: 'arc.js' });
 const A = ctx.__arc;
 
@@ -127,6 +127,29 @@ const scenes = (c, n) => { for (let i = 0; i < n; i++) c.messages.push({ id: 's'
   const closed = camp({ rmAct: 0, character: { level: 3 }, messages: [] });
   A.arcActMilestone(closed, 0);
   is('an act that closes itself records the level', closed.luLog.map(x => x.act), [0]);
+}
+
+/* ---------- advancing the act by hand takes the same milestone path ---------- */
+{
+  const c = camp({ rmAct: 0, character: { level: 3 }, messages: [{ id: 'm', role: 'gm', notes: [] }] });
+  const note = A.arcManualAdvance(c, 1);
+  is('Next act moves the act on', c.rmAct, 1);
+  is('and raises the level-up the button used to skip', [!!note, c.levelPending], [true, true]);
+  is('the note says which band was closed', /runs to 5/.test(note.t), true);
+  is('the level is logged against the closed act', c.luLog.map(x => x.act), [0]);
+
+  const back = camp({ rmAct: 1, character: { level: 7 }, messages: [] });
+  is('Previous act gives no milestone', A.arcManualAdvance(back, -1), null);
+  is('and moves back an act', back.rmAct, 0);
+  is('going back raises no level', !!back.levelPending, false);
+
+  const caughtUp = camp({ rmAct: 0, character: { level: 5 }, messages: [] });
+  is('a hand-advanced act already at its target raises nothing', A.arcManualAdvance(caughtUp, 1), null);
+  is('but still advances', caughtUp.rmAct, 1);
+
+  const last = camp({ rmAct: 4, character: { level: 20 }, messages: [] });
+  is('past the last act there is nowhere to go', [A.arcManualAdvance(last, 1), last.rmAct], [null, 4]);
+  is('with no roadmap nothing happens', A.arcManualAdvance({ character: { level: 2 } }, 1), null);
 }
 
 /* ---------- a four-act campaign really climbs to 20 ---------- */
