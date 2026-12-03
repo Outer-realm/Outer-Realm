@@ -466,6 +466,11 @@ HEALING AND WOUNDS
 - A temporary injury → "injury": {"name":"<injury>","effect":"<penalty, e.g. -2 to physical rolls until rest>"}.
 - A permanent wound (lost eye, crushed leg) → add it to new_traits with "polarity":"-" and a tier by severity. The app pays the player for it.
 
+SHOPS AND MONEY
+- When the player walks into a market, shop, smithy, inn, apothecary, trading post or caravan and someone is selling, show the place and the person serving: what is on the shelves, what it smells like, how the keeper treats them. The app lists the stock and prices from your state block, so do not read prices out in the prose.
+- Stock is local and modest: goods this place would really sell, at prices a person there would charge. Nothing the setting does not have, and never a shop that stocks everything.
+- The player buys by tapping the app's list. Do not narrate a purchase they have not made; if they say they buy something, describe handing over the coins and taking the goods.
+
 REWARDS
 - ep_gain: 1 minor challenge, 2 real challenge, 3-5 major victory. tp_gain only for big story moments (rare).
 - "level_up": true only at a story milestone: the end of a chapter or a major turning point. Never more than once per milestone.

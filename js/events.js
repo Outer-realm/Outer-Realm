@@ -11,6 +11,7 @@ document.addEventListener('click', e => {
   if (act.startsWith('prof') && profAction(act, el)) return;
   if (act.startsWith('ivy') && ivyAction(act, el)) return;
   if (act.startsWith('enc') && encAction(act, el, c)) return;
+  if (act.startsWith('shop') && shopAction(act, el, c)) return;
   if (homeAction(act, el) || panelAction(act, el, c) || memoryAction(act, el, c)) return;
   switch (act) {
     case 'party': S.compForm = null; openModal('party'); break;

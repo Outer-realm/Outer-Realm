@@ -28,6 +28,7 @@ function bookkeeperSpec(c, hasCheck) {
     '"injury": {"name":"<injury>","effect":"<penalty, e.g. -2 to physical rolls until rest>"} for a real injury.',
     '"gold_change": coins gained (+) or spent/lost (-).',
     '"items_gained": [{"name":"","desc":""}], "items_lost": ["name"] for things actually picked up, given, bought, lost or used up.',
+    '"shop": {"name":"<shop name>","keeper":"<who serves you, one line>","greeting":"<one short line they say>","items":[{"name":"","desc":"","price":12,"tier":"D|C|B|A|S"}]} ONLY when the player is at a counter, stall or market that is really selling right now: they walked in, asked to buy something, or asked what is for sale. 4-6 things this place would genuinely stock, each with a whole-gold price that fits it (everyday 2-8, good 10-25, fine 30-60, rare 80-150) and a tier D-S for how good it is. Nothing the setting does not have, and no shop that sells everything. Leave it out otherwise.',
     '"quest_updates": [{"title":"","status":"active|completed|failed"}] when a goal is set, finished or failed.',
     '"remember": ["short lasting fact"] for promises, debts, names, secrets learned (rarely).',
     '"rest": true only if a full night\'s rest or long downtime happened.',
@@ -76,7 +77,7 @@ async function bookkeep(c, scene, ctx, signal) {
     { role:'user', content:`${state}${ctx.photoAsk ? '\nTHE PLAYER ASKED FOR A PHOTO in their last message: include "photo".' : ''}\n\nTHE PLAYER'S LAST ACTION: ${ctx.playerText || '(none: this is the opening scene)'}${ctx.roll ? `\nDICE RESULT (already applied by the app): ${ctx.roll}` : ''}${hasCheck ? `\nA DICE CHECK IS PENDING: ${ctx.check.reason}` : ''}\n\nTHE NEW SCENE:\n${scene}` }
   ];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const raw = await chat(msgs, { stream:false, signal, maxTokens: 900, temperature: attempt ? 0.1 : 0.2, helper: true, json: true });
+    const raw = await chat(msgs, { stream:false, signal, maxTokens: 1200, temperature: attempt ? 0.1 : 0.2, helper: true, json: true });
     const j = tryJSON(stripThink(raw));
     if (j && typeof j === 'object' && !Array.isArray(j)) return j;
   }
@@ -311,6 +312,8 @@ function applyState(c, msg, st) {
     for (const p of activeParty(c)) p.hp = p.maxHp;
   }
   if (st.injury && typeof st.injury === 'object' && st.injury.name) addInjury(c, st.injury, notes);
+  /* a shop the GM opened: rendered under this scene, bought from with gold */
+  if (st.shop && typeof st.shop === 'object' && typeof shopNorm === 'function' && !msg.shop) { const s = shopNorm(st.shop); if (s) msg.shop = s; }
   for (const it of arr(st.items_gained)) { const g = normGear(it); if (g.name && g.name !== 'Item') { ch.gear.push(g); notes.push({ t:'+ ' + g.name, k:'good' }); } }
   for (const it of arr(st.items_lost)) {
     const name = String(typeof it === 'object' ? (it.name || '') : it).trim().toLowerCase(); if (!name) continue;

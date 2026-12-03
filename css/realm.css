@@ -496,6 +496,21 @@ button.plain{border:none;background:none;padding:0;color:inherit;cursor:zoom-in;
 .rlrow small{color:var(--muted)}
 .rlrow.ok small{color:#8fe0b8}.rlrow.no small{color:#f3a3ae}
 
+/* shops */
+.shopcard{margin:12px auto 4px;max-width:520px;border:1px solid var(--line);background:linear-gradient(180deg,#1d1a2e,#151327);border-radius:16px;padding:14px}
+.shopcard .h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-family:var(--display);font-weight:700;font-size:18px;color:var(--gold2)}
+.shopcard .h small{font-family:var(--body);font-weight:500;font-size:12.5px;color:var(--muted)}
+.shopgreet{margin:6px 0 8px;font-style:italic;color:var(--muted);font-size:14px}
+.shopgold{font-size:13px;color:var(--muted);margin-bottom:8px}
+.shopgold b{color:var(--gold2)}
+.shoplist{display:flex;flex-direction:column;gap:8px}
+.shopitem{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:8px}
+.shopitem:first-child{border-top:0;padding-top:0}
+.shopitem.sold{opacity:.55}
+.shopitem small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.shopbuy{display:flex;align-items:center;gap:8px;flex:none}
+.shopbuy .price{font-weight:700;color:var(--gold2);font-size:14px}
+
 /* encounters */
 .encoffer{margin:12px auto 4px;max-width:440px;border:1px solid #6d5efc;background:linear-gradient(180deg,#221f5c,#17163f);border-radius:16px;padding:14px}
 .encoffer .h{font-family:var(--display);font-weight:700;font-size:19px;color:var(--gold2)}
