@@ -300,10 +300,10 @@ function forgePaintHTML() {
 }
 async function forgePaint() {
   if (FORGE_PAINT.busy) return;
-  const prompt = String($('#forgePaintPrompt')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  const prompt = String($('#forgePaintPrompt')?.value || '').trim();
   if (!prompt) { toast('Say what the picture should show.'); return; }
   const cfg = forgeCfg();
-  cfg.neg = String($('#forgePaintNeg')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  cfg.neg = String($('#forgePaintNeg')?.value || '').trim();
   cfg.steps = Number($('#forgePaintSteps')?.value) || cfg.steps;
   cfg.cfg = Number($('#forgePaintCfg')?.value) || cfg.cfg;
   cfg.sampler = $('#forgePaintSampler')?.value || cfg.sampler;

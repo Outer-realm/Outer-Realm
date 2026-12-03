@@ -56,7 +56,7 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
 {
   const b = forgePaintBody(cfg({ shape: 'landscape', steps: 12, cfg: 4.5, sampler: 'Euler a', seed: '777' }), 'a lantern-lit bridge');
   is('the prompt is sent', /a lantern-lit bridge/.test(b.prompt), true);
-  is('with the standing look words kept', /soft light/.test(b.prompt), true);
+  is('and nothing the app likes is glued on', b.prompt, 'a lantern-lit bridge');
   is('the seed is honoured', b.seed, 777);
   is('steps are honoured', b.steps, 12);
   is('CFG is honoured', b.cfg_scale, 4.5);
@@ -67,15 +67,13 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
 
 /* ---------- the negative prompt ---------- */
 {
-  const b = forgePaintBody(cfg({ neg: 'daylight, modern clothing,   crowds' }), 'a market');
-  is('the player\'s negative prompt is sent', /daylight, modern clothing, crowds/.test(b.negative_prompt), true);
-  is('the app\'s own negative base is still there', /cartoon/.test(b.negative_prompt), true);
-  is('and the standing avoid words', /modern cars/.test(b.negative_prompt), true);
-  is('the negative is tidied', /\s{2,}/.test(b.negative_prompt), false);
+  const b = forgePaintBody(cfg({ neg: 'daylight, modern clothing, crowds' }), 'a market');
+  is('the negative prompt is sent exactly as typed', b.negative_prompt, 'daylight, modern clothing, crowds');
+  is('no app negative base is added', /cartoon/.test(b.negative_prompt), false);
+  is('no standing avoid words are added', /modern cars/.test(b.negative_prompt), false);
   const long = forgePaintBody(cfg({ neg: 'x'.repeat(900) }), 'p');
-  is('an absurd negative prompt is cut to 600', /x{600}(?!x)/.test(long.negative_prompt), true);
-  const none = forgePaintBody(cfg({ neg: '' }), 'a market');
-  is('no negative prompt still blocks the app\'s junk terms', /bad anatomy/.test(none.negative_prompt), true);
+  is('a long negative prompt is sent whole', long.negative_prompt.length, 900);
+  is('an empty negative stays empty', forgePaintBody(cfg({ neg: '' }), 'a market').negative_prompt, '');
 }
 
 /* ---------- the numbers stay sane ---------- */
@@ -138,16 +136,17 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
 }
 
-/* ---------- an adult model is not fought with its own negative ---------- */
+/* ---------- the panel is Forge's own prompt boxes: nothing added, nothing cut ---------- */
 {
   const adult = forgePaintBody(cfg({ model: 'PornMaster-Pro-SDXL-V8-VAE.safetensors [31ffa9f94d]' }), 'a woman standing in a bedroom');
-  is('an adult model gets no "no nudity" negative', /nsfw, child, teen/.test(adult.negative_prompt), false);
-  is('and is asked for an uncensored photo instead', /uncensored/.test(adult.prompt), true);
-  is('its own negative prompt is still sent', /daylight/.test(forgePaintBody(cfg({ model: 'PornMaster-Pro-SDXL-V8-VAE.safetensors', neg: 'daylight' }), 'p').negative_prompt), true);
+  is('an adult model gets no added prompt words', adult.prompt, 'a woman standing in a bedroom');
+  is('and no "no nudity" negative', /nsfw, child, teen/.test(adult.negative_prompt), false);
   const safePic = forgePaintBody(cfg({ model: 'BigLovePhoto5.safetensors [2779d9cf63]' }), 'a market');
-  is('a safe model still blocks nudity', /nsfw, child, teen/.test(safePic.negative_prompt), true);
-  is('with the candid photo tags', /candid photo/.test(safePic.prompt), true);
-  is('a story model that is adult is painted as adult', /nsfw, child, teen/.test(forgePaintBody(cfg({ model: '' }), 'p').negative_prompt), false);
+  is('a safe model is not dressed up either', safePic.prompt, 'a market');
+  is('and keeps an empty negative empty', safePic.negative_prompt, '');
+  const typed = forgePaintBody(cfg({ model: '', neg: 'daylight' }), 'a door');
+  is('the prompt and negative go through untouched', [typed.prompt, typed.negative_prompt], ['a door', 'daylight']);
+  is('a very long prompt is not chopped', forgePaintBody(cfg(), 'y'.repeat(1500)).prompt.length, 1500);
 }
 
 /* ---------- prompts kept for later ---------- */

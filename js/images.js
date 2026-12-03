@@ -73,15 +73,13 @@ function forgePaintBody(cfg, prompt) {
   const [W, H] = (FORGE_SIZES[P.base] || FORGE_SIZES.xl)[c.shape] || [896, 1152];
   const seed = String(c.seed ?? '').trim();
   const sampler = String(c.sampler || '').trim() || [P.sampler, P.scheduler].filter(Boolean).join(' ');
-  const neg = String(c.neg || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   /* the model picked in the panel wins; otherwise the story's own picture model */
   const model = chosen || picCheckpoint();
-  /* An adult checkpoint is asked for an adult picture and is NOT sent the "no nudity" negative:
-     prompt and negative pulling opposite ways is what turned those pictures into a flat coloured blob. */
-  const safe = modelKind(model) !== 'nsfw';
+  /* Straight through, exactly as typed and nothing else: this panel is Forge's own prompt boxes.
+     The app's standing look words, avoid list and content negatives belong to the story's pictures, not here. */
   const body = {
-    prompt: [forgeBodyPrompt(prompt), safe ? POS_SAFE : POS_NSFW].filter(Boolean).join(', '),
-    negative_prompt: forgeBodyNeg(neg, safe),
+    prompt: String(prompt || '').trim(),
+    negative_prompt: String(c.neg || '').trim(),
     seed: /^\d{1,12}$/.test(seed) ? Number(seed) : d(999999),
     width: W, height: H,
     steps: clamp(Math.round(Number(c.steps) || P.steps), 1, 150),
