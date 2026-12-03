@@ -78,12 +78,15 @@ function forgePaintBody(cfg, prompt) {
     cfg_scale: clamp(Number(c.cfg) || P.cfg, 1, 30),
     sampler_name: sampler,
     batch_size: 1, n_iter: 1, send_images: true, save_images: false,
-    /* Hires fix: paint at the chosen size, then enlarge 1.5× and repaint at low denoise for clean detail */
+    /* Hires fix: paint at the chosen size, then enlarge 1.5× and repaint at low denoise for clean detail.
+       hr_additional_modules must be a list: Forge asks `'Use same choices' not in hr_additional_modules` and
+       dies with "argument of type 'NoneType' is not iterable" when the field is missing. */
     enable_hr: !!c.hires,
     hr_scale: 1.5,
     hr_upscaler: 'Latent',
     denoising_strength: 0.5,
-    hr_second_pass_steps: 0
+    hr_second_pass_steps: 0,
+    hr_additional_modules: []
   };
   /* the model picked in the panel wins; otherwise the story's own picture model */
   const model = chosen || picCheckpoint();

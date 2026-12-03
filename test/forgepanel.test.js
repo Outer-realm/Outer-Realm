@@ -103,6 +103,10 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('with a light repaint', on.denoising_strength, 0.5);
   is('keeping the same first-pass size', [on.width, on.height], [896, 1152]);
   is('and a checkbox of 1 is still on', forgePaintBody(cfg({ hires: 1 }), 'p').enable_hr, true);
+  /* Forge crashes on hires when this is missing: "argument of type 'NoneType' is not iterable" */
+  is('the hires module list is always sent as a list', Array.isArray(on.hr_additional_modules), true);
+  is('and it is empty, so the same modules are reused', on.hr_additional_modules, []);
+  is('it is sent even when hires is off', forgePaintBody(cfg({ hires: false }), 'p').hr_additional_modules, []);
 }
 
 /* ---------- the model itself ---------- */
