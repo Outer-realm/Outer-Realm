@@ -46,6 +46,7 @@ const ctx = {
   engine: () => 'device',
   narratorVoice: () => 'Narrator',
   voiceOf: (c, ent, name) => name || 'Unknown',
+  charKey: x => String(typeof x === 'string' ? x : (x && (x.id || x.name)) || '').replace(/[^\w-]/g, '_'),   /* the real one, from the top of voice.js */
   voiceOn: () => true,
   stopVoice: () => {},
   runVoice: () => {},

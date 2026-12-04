@@ -26,8 +26,12 @@ const VOICE = { pc: null, checkedAt: 0, items: [], gen: 0, playing: false, audio
 const voiceOn = () => S.settings.ui.voice !== 'off';
 const voiceVol = () => clamp(Number(S.settings.ui.voiceVol ?? 1), 0, 1);
 const charVol = () => clamp(Number(S.settings.ui.charVol ?? 1), 0, 1);
-/* a line rides the fader for what it is: narration the narrator one, a character line its own. Thoughts are softer. */
-const lineVol = it => clamp((it && it.char ? charVol() : voiceVol()) * (it && it.think ? 0.8 : 1), 0, 1);
+/* one character's own trim, stored under the same key the Sound tab builds its fader from */
+const charKey = x => String(typeof x === 'string' ? x : (x && (x.id || x.name)) || '').replace(/[^\w-]/g, '_');
+const charVolOf = key => { if (!key) return 1; const v = Number((S.settings.ui.charVols || {})[key]); return Number.isFinite(v) ? clamp(v, 0, 1) : 1; };
+/* a line rides the fader for what it is: narration the narrator one, a character line the Characters one,
+   trimmed further by that character's own fader. Thoughts are softer. */
+const lineVol = it => clamp((it && it.char ? charVol() * charVolOf(it.ckey) : voiceVol()) * (it && it.think ? 0.8 : 1), 0, 1);
 function voiceLevel() { try { if (VOICE.audio) VOICE.audio.volume = lineVol(VOICE.now); } catch {} }
 /* PC voices only when the helper actually has them: "My PC" pinned on a helper without TTS used to ask for
    voices that could not be made, so every pick fell back to the device default and nothing ever changed. */
@@ -201,7 +205,7 @@ function queueSegments(c, segs, append = false) {
   if (!append) stopVoice();
   for (const s of segs) {
     const voice = s.who ? voiceOf(c, s.who.ent, s.who.name) || narratorVoice() : narratorVoice();
-    for (const part of chunk(s.text)) VOICE.items.push({ text: part, voice, eng: engine(), think: !!s.think, char: !!s.who });
+    for (const part of chunk(s.text)) VOICE.items.push({ text: part, voice, eng: engine(), think: !!s.think, char: !!s.who, ckey: s.who ? charKey(s.who.ent || s.who.name) : '' });
   }
   if (!VOICE.playing) runVoice();
 }
@@ -265,10 +269,10 @@ function pcFallbackVoice(id) {
 
 /* ---------- what the rest of the app calls ---------- */
 function speakMessage(c, m, append = false) { if (c && m) queueSegments(c, messageSegments(c, m), append); }
-function speak(text, voiceName, append = false, char = false) {   /* plain text in one voice (tests, short lines) */
+function speak(text, voiceName, append = false, char = false) {   /* plain text in one voice (tests, short lines); char is true, or a character's id to ride their fader too */
   if (!text) return; const c = cur() || { party: [], codex: [], character: {} };
   if (!append) stopVoice();
-  VOICE.items.push({ text: cleanSpeech(text), voice: voiceName || narratorVoice(), eng: engine(), char }); if (!VOICE.playing) runVoice();
+  VOICE.items.push({ text: cleanSpeech(text), voice: voiceName || narratorVoice(), eng: engine(), char: !!char, ckey: typeof char === 'string' ? charKey(char) : '' }); if (!VOICE.playing) runVoice();
 }
 function autoSpeak(m, c) { if (S.settings.ui.voice === 'auto' && m) speakMessage(c, m, true); }
 function voicePickerHTML(attr, current, gender) {

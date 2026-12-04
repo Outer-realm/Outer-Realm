@@ -4,11 +4,11 @@ const seg = (path, opts) => {   /* a row of buttons; opts: [[value, label, small
   const curV = getPath(S.settings, path);
   return `<div class="gseg">${opts.map(([v, l, sub]) => `<button class="segbtn ${curV === v ? 'on' : ''}" data-act="gset" data-path="${path}" data-v='${esc(JSON.stringify(v))}'><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
 };
-const slider = (path, label, min, max, step, show) => { const v = Number(getPath(S.settings, path)); return `<label class="f"><span>${label} <i class="sval">${show(v)}</i></span><input type="range" min="${min}" max="${max}" step="${step}" data-bind="${path}" value="${v}" style="width:100%;accent-color:var(--gold)"></label>`; };
+const slider = (path, label, min, max, step, show, dflt) => { const raw = getPath(S.settings, path); const v = Number(raw == null && dflt != null ? dflt : raw); return `<label class="f"><span>${label} <i class="sval">${show(v)}</i></span><input type="range" min="${min}" max="${max}" step="${step}" data-bind="${path}" value="${v}" style="width:100%;accent-color:var(--gold)"></label>`; };
 const pct = v => Math.round(v * 100) + '%';
 /* a volume slider with a Test button: music and ambience only otherwise play during a game, so the level
    could never be heard while it was being set. The preview follows the slider as it moves. */
-const volRow = (path, label, kind, btn = 'Test') => `<div class="volrow">${slider(path, label, 0, 1, 0.01, pct)}<button class="btn sm ghost voltest" data-act="soundtest" data-k="${kind}">${icon('speaker')} ${btn}</button></div>`;
+const volRow = (path, label, kind, btn = 'Test', dflt) => `<div class="volrow">${slider(path, label, 0, 1, 0.01, pct, dflt)}<button class="btn sm ghost voltest" data-act="soundtest" data-k="${kind}">${icon('speaker')} ${btn}</button></div>`;
 
 function gameSettingsHTML() {
   const c = cur(); const tabsList = [['dice', '🎲 Dice'], ['sound', '🔊 Sound'], ['flow', '📖 Game flow']];
@@ -26,6 +26,7 @@ function gameSettingsHTML() {
       ${seg('ui.diceMath', [[true, 'Show the math', 'Die + bonuses = total vs DC'], [false, 'Just the result', 'Total and success or failure']])}
       <p class="hint">How rolls work: d20 + your stat bonus + any trait bonuses. Meet or beat the DC to succeed. A natural 20 is a critical success, a natural 1 a critical failure. In a fight, successes build Momentum (spend it for +3 or a reroll).</p>`;
   } else if (tab === 'sound') {
+    const partyMix = arr(c && c.party).filter(p => p && p.name && p.id);
     body = `<div class="sect" style="font-size:18px;margin-top:0">Background music</div>
       ${seg('ui.music', [[true, 'On', 'Changes with the scene'], [false, 'Off', '']])}
       ${ui.music !== false ? `<label class="f"><span>What plays</span><select data-bind="ui.musicMood"><option value="auto" ${(ui.musicMood || 'auto') === 'auto' ? 'selected' : ''}>Automatic: follows the scene (calm, town, battle, dread…)</option>${MOOD_KEYS.map(k => `<option value="${k}" ${ui.musicMood === k ? 'selected' : ''}>Always: ${esc(MOODS[k].label)}</option>`).join('')}</select></label>
@@ -42,6 +43,10 @@ function gameSettingsHTML() {
       ${volRow('ui.ambVol', 'Ambience', 'amb')}
       ${volRow('ui.voiceVol', 'Narrator', 'narr')}
       ${volRow('ui.charVol', 'Characters', 'chars')}
+      ${partyMix.length ? `<div class="charmix">
+        ${partyMix.map(p => volRow(`ui.charVols.${charKey(p)}`, esc(p.name), 'char:' + p.id, 'Test', 1)).join('\n        ')}
+      </div>
+      <p class="hint" style="margin-top:0">One fader per party member. Each one trims that character on its own; the Characters fader above still moves them all together.</p>` : ''}
       <button class="btn" data-act="soundtest" data-k="mix">${icon('speaker')} Play the mix</button>
       <button class="btn sm ghost" data-act="soundtest" data-k="stop">Stop</button>
       <p class="hint" id="soundTestNow" style="display:none;color:var(--ink)"></p>

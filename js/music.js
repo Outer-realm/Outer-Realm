@@ -162,14 +162,30 @@ function charTestVoice() {
   const pool = engine() === 'pc' ? ['am_michael', 'af_nova', 'bm_george', 'af_bella'] : ttsVoices().filter(v => /^en/i.test(v.lang)).map(v => v.name);
   return pool.find(v => v !== narr) || narr;
 }
-/* the two voice faders on their own: one line from the narrator, one from a character */
-function soundTestNarrator() { soundTestNote('The narrator, at the level you set for narration.'); speak('The rain drums on the tavern roof, and the door swings open.'); }
-function soundTestChar() { soundTestNote('A character, at the level you set for characters.'); speak('You took your time. Sit down before the ale freezes.', charTestVoice(), false, true); }
+/* the two voice faders on their own: one line from the narrator, one from a character.
+   At 0% the line plays as silence, so the note says so instead of leaving the test looking broken. */
+function soundTestNarrator() {
+  soundTestNote(voiceVol() > 0 ? 'The narrator, at the level you set for narration.' : 'The narrator slider is at 0%, so this is silence. Drag it up.');
+  speak('The rain drums on the tavern roof, and the door swings open.');
+}
+/* with a party member's id, that one reads at their own level in their own voice; alone it is any character */
+function soundTestChar(id) {
+  const c = cur(); const p = id && c ? arr(c.party).find(x => x.id === id) : null;
+  if (!p) {
+    soundTestNote(charVol() > 0 ? 'A character, at the level you set for characters.' : 'The Characters slider is at 0%, so this is silence. Drag it up.');
+    speak('You took your time. Sit down before the ale freezes.', charTestVoice(), false, true); return;
+  }
+  /* a member carries their own fader under the Characters one, so either of the two can be the silence */
+  soundTestNote(charVol() > 0 ? (charVolOf(charKey(p.id)) > 0 ? `${p.name}, at the level you set for them.` : `${p.name}'s fader is at 0%, so this is silence. Drag it up.`)
+    : 'The Characters slider is at 0%, so this is silence. Drag it up.');
+  speak(`${p.name} here. This is how loud I sound.`, voiceOf(c, p, p.name) || charTestVoice(), false, p.id);
+}
 /* a tiny scene rather than one flat sentence: narration, a character with their own voice, narration again */
 function soundTestScene() {
-  const narr = narratorVoice(), other = charTestVoice();
+  const narr = narratorVoice(), other = charTestVoice(), c = cur();
+  const p = arr(c && c.party).find(x => x && x.name);   /* a real party member, so their own fader is heard in the mix */
   [['Rain drums on the tavern roof. The door swings open, and cold air rolls across the floor.', narr, false],
-   ['You took your time. Sit down before the ale freezes.', other, true],
+   ['You took your time. Sit down before the ale freezes.', p ? voiceOf(c, p, p.name) || other : other, p ? p.id : true],
    ['She slides a chipped tankard across the table, and waits.', narr, false]]
     .forEach(([text, voice, char], i) => speak(text, voice, i > 0, char));
 }

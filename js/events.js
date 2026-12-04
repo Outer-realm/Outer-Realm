@@ -148,6 +148,7 @@ document.addEventListener('click', e => {
       else if (k === 'amb') ambTest();
       else if (k === 'narr') soundTestNarrator();
       else if (k === 'chars') soundTestChar();
+      else if (k.startsWith('char:')) soundTestChar(k.slice(5));
       else soundTestMix();
       break; }
     case 'cidreset': S.settings.drive.clientId = DEFAULT_CLIENT_ID; saveSettings(); renderModal(); toast('Client ID fixed. Tap Connect & sync.'); break;

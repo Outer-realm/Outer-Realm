@@ -245,3 +245,6 @@ html[data-theme="light"] .tabs .chip.on{color:#fff}
 .volrow>label.f{flex:1 1 auto;min-width:0;margin:0}
 .volrow .voltest{flex:0 0 auto;white-space:nowrap;min-height:38px}
 @media (max-width:420px){.volrow{align-items:stretch;flex-direction:column;gap:6px}.volrow .voltest{align-self:flex-start}}
+/* one fader per party member, tucked in under the Characters one */
+.charmix{margin:0 0 2px 16px;padding-left:12px;border-left:2px solid var(--line)}
+@media (max-width:420px){.charmix{margin-left:6px;padding-left:9px}}
