@@ -20,7 +20,7 @@ const slice = (from, to) => {
 const APP = [
   slice('const FORGE_PRESETS', 'const PHOTO_STYLE'),
   slice('function forgePresetKey', '/* A saved Lightning preset'),
-  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove };'
+  ';globalThis.__fp = { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeModelRev, forgeTuningMerge, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove };'
 ].join('\n');
 
 const ctx = vm.createContext({
@@ -34,7 +34,7 @@ const ctx = vm.createContext({
   picCheckpoint: () => 'PornMaster-Pro-SDXL-V8-VAE.safetensors'
 });
 vm.runInContext(APP, ctx, { filename: 'images.js' });
-const { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove } = ctx.__fp;
+const { forgePaintBody, forgePanelDefault, forgeModelDefaults, forgeModelRev, forgeTuningMerge, forgeSamplerSplit, promptLibraryName, promptLibraryAdd, promptLibraryRemove } = ctx.__fp;
 
 let pass = 0, fail = 0;
 function is(name, got, want) {
@@ -148,6 +148,23 @@ const cfg = over => ({ ...forgePanelDefault(), ...over });
   is('no model named falls back to the story model, numbers and all', forgeModelDefaults(''), pm);
   is('a model brings its own steps when the panel has none', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').steps, 6);
   is('and its own CFG', forgePaintBody(cfg({ model: 'x_Lightning.safetensors', steps: 0, cfg: 0 }), 'p').cfg_scale, 1.5);
+}
+
+/* ---------- updated defaults replace a tuning saved by an older build ---------- */
+{
+  const BIG = 'BigLovePhoto5.safetensors [2779d9cf63]';
+  const old = { steps: 25, cfg: 6, sampler: 'DPM++ 2M', scheduler: 'Karras' };
+  const merged = forgeTuningMerge(BIG, old);
+  is('an old saved Big Love tuning is replaced by the new numbers', [merged.steps, merged.cfg, merged.sampler, merged.scheduler], [12, 3, 'DPM++ SDE', 'Karras']);
+  is('and it opens square 896 with hires off', [merged.shape, merged.hires], ['sq896', false]);
+  is('a tuning made under the current defaults is kept', forgeTuningMerge(BIG, { rev: forgeModelRev(BIG), steps: 15 }).steps, 15);
+  is('a tuning without a revision is treated as stale', forgeTuningMerge('ponyDiffusionV6XL.safetensors', { steps: 40, cfg: 9 }).steps, 25);
+  const pmName = 'PornMaster-Pro-SDXL-V8-VAE.safetensors';
+  const pmTweak = { rev: forgeModelRev(pmName), steps: 33, cfg: 5, sampler: 'Euler', scheduler: 'Simple' };
+  is('a deliberate tweak on another model survives', [forgeTuningMerge(pmName, pmTweak).steps, forgeTuningMerge(pmName, pmTweak).sampler], [33, 'Euler']);
+  is('the revision belongs to the stored tuning, not the returned settings', forgeTuningMerge(BIG, pmTweak).rev, undefined);
+  const split = forgeTuningMerge('SDXL_base_1.0.safetensors', { rev: forgeModelRev('SDXL_base_1.0.safetensors'), sampler: 'DPM++ 2M SDE Karras', scheduler: '' });
+  is('a kept tuning still has its old one-name sampler split apart', [split.sampler, split.scheduler], ['DPM++ 2M SDE', 'karras']);
 }
 
 /* ---------- sampling method and schedule type are two boxes, like Forge ---------- */

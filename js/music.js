@@ -27,7 +27,16 @@ const trackBy = id => (MUSIC_CREDITS.find(c => id.startsWith(c.prefix)) || MUSIC
 const MUSIC = { a: null, b: null, front: null, mood: '', track: '', unlocked: false, duck: false, fadeT: null, last: {}, amb: null };
 /* sliders are squared before use: ears hear loudness on a curve, so 10% on the slider is truly quiet and 0 is silent */
 const volCurve = v => Math.pow(clamp(Number(v) || 0, 0, 1), 2);
-const musicVol = () => volCurve(S.settings.ui.musicVol ?? 0.35) * (MUSIC.duck ? 0.35 : 1);
+/* headroom: the tracks are mastered hot, so even 35% was loud in headphones. The top of the slider is now
+   a loud room rather than clipping, and the quiet end is genuinely quiet. */
+const MUSIC_HEAD = 0.7;
+/* the noise ambience is generated far below a music track, so at its old levels it could barely be heard
+   under the music at all. Lift it to a usable range and cap it so the top of the slider cannot roar. */
+const AMB_BOOST = 3;
+const musicBase = () => volCurve(S.settings.ui.musicVol ?? 0.35) * MUSIC_HEAD;
+const musicVol = () => musicBase() * (MUSIC.duck ? 0.35 : 1);
+const ambBase = () => Math.min(1, volCurve(S.settings.ui.ambVol ?? 0.25) * AMB_BOOST);
+const ambVol = () => ambBase() * (MUSIC.duck ? 0.5 : 1);
 const musicOn = () => S.settings.ui.music !== false;
 
 /* pick the mood for the current scene */
@@ -81,7 +90,7 @@ function stopMusic(ms = 1500) {
   renderMusicNow();
 }
 function musicLevel() { if (MUSIC.mood && MUSIC.front && !MUSIC.front.paused) fadeTo(MUSIC.front, musicVol(), 600); ambLevel(); }
-function musicDuck(on) { if (MUSIC.duck === !!on) return; MUSIC.duck = !!on; musicLevel(); }
+function musicDuck(on) { if (MUSIC.duck === !!on) return; MUSIC.duck = !!on; musicLevel(); soundTestLevel(); }   /* a running preview dips too, so the mix test shows the real balance */
 function unlockMusic() {
   if (MUSIC.unlocked) return; MUSIC.unlocked = true;
   musicPlayers().forEach(el => { try { el.src = SILENT; el.play().then(() => el.pause()).catch(() => {}); } catch {} });
@@ -94,6 +103,77 @@ function musicScene(c) {
   ambScene(c);
 }
 function musicSkip() { if (MUSIC.mood) playMusic(MUSIC.mood, true); }
+
+/* ---------- hearing the levels: previews for the Sound settings ----------
+   Music only plays inside a game, and ambience depends on the scene, so neither could be heard while the
+   slider was being set. These play the real thing at the level you have chosen; dragging the slider while a
+   preview runs changes it live, so the numbers finally mean something. */
+const TEST = { music: null, amb: null, ambKind: '', tMusic: null, tAmb: null, spoke: false, active: false };
+const AMB_ORDER = ['rain', 'wind', 'sea', 'fire', 'night'];
+function soundTestNote(text) {
+  document.querySelectorAll('#soundTestNow').forEach(el => { el.textContent = text || ''; el.style.display = text ? '' : 'none'; });
+}
+function stopTestMusic() {
+  clearTimeout(TEST.tMusic); TEST.tMusic = null;
+  if (TEST.music && !TEST.music.paused) { try { TEST.music.pause(); } catch {} }
+}
+function stopTestAmb() {
+  clearTimeout(TEST.tAmb); TEST.tAmb = null;
+  const n = TEST.amb; TEST.amb = null;
+  if (!n) return;
+  try { n.out.gain.setTargetAtTime(0, AMB.ctx?.currentTime || 0, 0.1); } catch {}
+  setTimeout(() => n.stop(), 500);
+}
+function soundTestStop(all) {
+  stopTestMusic(); stopTestAmb();
+  if (all && TEST.spoke && typeof stopVoice === 'function') { try { stopVoice(); } catch {} }
+  TEST.spoke = false; TEST.active = false; soundTestNote('');
+}
+function soundTestMusic(sec = 14) {
+  stopTestMusic();
+  /* inside a game the real music is already playing at exactly this level, so there is nothing to fake */
+  if (musicOn() && MUSIC.front && !MUSIC.front.paused) { musicLevel(); soundTestNote('The game music is already playing. Drag the slider to hear the change.'); return; }
+  const el = TEST.music || (TEST.music = new Audio());
+  el.loop = true;
+  if (!el.getAttribute('src')) { const pool = MOODS[MUSIC.mood]?.tracks || MOODS.calm.tracks; el.src = `music/${pool[0]}.mp3`; }
+  el.volume = 0;
+  el.play().then(() => fadeTo(el, musicVol(), 350)).catch(() => toast('The browser blocked the sound. Tap the page once, then try again.', 4000));
+  TEST.tMusic = setTimeout(() => { stopTestMusic(); if (!TEST.amb) soundTestNote(''); }, Math.max(2, sec) * 1000);
+  soundTestNote(musicBase() > 0 ? 'Music is playing. Drag the slider to hear the change.' : 'The music slider is at 0%, so this is silence. Drag it up.');
+}
+function ambTest(sec = 14) {
+  stopTestAmb();
+  /* inside a game the scene already owns one ambience, so preview the next one instead of stacking two */
+  const kind = AMB_ORDER[(AMB_ORDER.indexOf(TEST.ambKind || AMB.kind) + 1) % AMB_ORDER.length];
+  try { AMB.ctx = AMB.ctx || new (window.AudioContext || window.webkitAudioContext)(); AMB.ctx.resume?.(); } catch { toast('This browser cannot play ambience.', 4000); return; }
+  const nodes = ambBuild(kind); TEST.amb = nodes; TEST.ambKind = kind;
+  try { nodes.out.gain.setTargetAtTime(ambVol(), AMB.ctx.currentTime, 0.3); } catch {}
+  TEST.tAmb = setTimeout(() => { stopTestAmb(); if (!TEST.tMusic) soundTestNote(''); }, Math.max(2, sec) * 1000);
+  soundTestNote(`${AMB_LABEL[kind] || kind} is playing. Drag the slider to hear the change.`);
+}
+/* called while a level slider moves, so a running preview follows it immediately */
+function soundTestLevel() {
+  if (TEST.music && !TEST.music.paused) { try { TEST.music.volume = musicVol(); } catch {} }
+  if (TEST.amb && AMB.ctx) { try { TEST.amb.out.gain.setTargetAtTime(ambVol(), AMB.ctx.currentTime, 0.12); } catch {} }
+}
+/* a tiny scene rather than one flat sentence: narration, a character with their own voice, narration again */
+function soundTestScene() {
+  const narr = narratorVoice();
+  const pool = engine() === 'pc' ? ['am_michael', 'am_adam', 'bm_george'] : ttsVoices().filter(v => /^en/i.test(v.lang)).map(v => v.name);
+  const other = pool.find(v => v !== narr) || narr;
+  [['Rain drums on the tavern roof. The door swings open, and cold air rolls across the floor.', narr],
+   ['You took your time. Sit down before the ale freezes.', other],
+   ['She slides a chipped tankard across the table, and waits.', narr]]
+    .forEach(([text, voice], i) => speak(text, voice, i > 0));
+}
+/* music + ambience + the voices, so the balance between them can be judged in one go */
+function soundTestMix() {
+  soundTestStop(); TEST.active = true;
+  soundTestMusic(16);
+  ambTest(14);
+  soundTestNote('Playing a short scene: music, ambience, a narrator and a character. Drag any of the three sliders to rebalance them.');
+  if (typeof TTS !== 'undefined' && (TTS || VOICE.pc)) setTimeout(() => { if (!TEST.active) return; TEST.spoke = true; soundTestScene(); }, 2200);
+}
 function renderMusicNow() { const n = document.getElementById('musicNow'); if (n) n.innerHTML = musicNowHTML(); }
 function musicNowHTML() {
   if (!musicOn()) return 'Music is off.';
@@ -105,7 +185,6 @@ function musicNowHTML() {
 /* ---------- ambience, made from noise ---------- */
 const AMB = { ctx: null, nodes: {}, kind: '' };
 const ambOn = () => S.settings.ui.ambience !== false;
-const ambVol = () => volCurve(S.settings.ui.ambVol ?? 0.25) * (MUSIC.duck ? 0.5 : 1);
 function ambKind(c) {
   if (!c) return '';
   const w = String(c.time?.weather || '').toLowerCase(), loc = String(c.location || '').toLowerCase(), part = String(c.time?.part || '');
@@ -121,20 +200,52 @@ function noiseBuffer(ctx, brown) {
   for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
   return buf;
 }
+/* every ambience is made from noise through a different filter, so some came out much louder than others
+   (rain loud, fire and crickets nearly inaudible). The bed is mixed on a bus first and a meter there, before
+   the volume slider, keeps pulling the trim until every kind sits at the same level. */
+const AMB_TARGET = 0.16;
+function ambNormalize(node) {
+  if (!node || !node.meter || !AMB.ctx) return;
+  const buf = new Float32Array(node.meter.fftSize); let first = true, peak = 0;
+  node._norm = setInterval(() => {
+    node.meter.getFloatTimeDomainData(buf);
+    let sum = 0, pk = 0;
+    for (let i = 0; i < buf.length; i++) { const v = buf[i]; sum += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+    const rms = Math.sqrt(sum / buf.length);
+    peak = Math.max(pk, peak * 0.9);   /* a crackle or chirp between windows still counts */
+    if (rms < 1e-4 && peak < 1e-3) return;   /* still silent: nothing to measure yet */
+    const want = clamp(AMB_TARGET / Math.max(rms, 1e-4), 0.15, 16);
+    /* never push a transient (fire pops, crickets) into clipping just to lift a quiet bed */
+    const safe = peak > 0 ? Math.min(want, 0.85 / peak) : want;
+    /* the first correction is quick but still ramped, so the opening fade never steps in volume */
+    try { if (first) { node.trim.gain.setTargetAtTime(safe, AMB.ctx.currentTime, 0.12); first = false; } else node.trim.gain.setTargetAtTime(safe, AMB.ctx.currentTime, 2); } catch {}
+  }, 300);
+}
 function ambBuild(kind) {
-  const ctx = AMB.ctx; const out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
+  const ctx = AMB.ctx; const out = ctx.createGain(); out.gain.value = 0;
+  const bus = ctx.createGain(), trim = ctx.createGain(), meter = ctx.createAnalyser(), weight = ctx.createBiquadFilter();
+  meter.fftSize = 2048;
+  /* heard loudness, not raw RMS: low rumbles (fire, night) need more gain than hissy rain to sound equal */
+  weight.type = 'lowshelf'; weight.frequency.value = 600; weight.gain.value = -12;
+  bus.connect(out); bus.connect(weight); weight.connect(meter); out.connect(trim); trim.connect(ctx.destination);
   const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, kind !== 'rain'); src.loop = true;
   const f = ctx.createBiquadFilter(); const lfo = ctx.createOscillator(); const lfoG = ctx.createGain(); const stops = [src, lfo];
   if (kind === 'rain')  { f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.4; lfo.frequency.value = 0.07; lfoG.gain.value = 250; lfoG.connect(f.frequency); }
   if (kind === 'wind')  { f.type = 'lowpass'; f.frequency.value = 500; f.Q.value = 4; lfo.frequency.value = 0.11; lfoG.gain.value = 320; lfoG.connect(f.frequency); }
-  if (kind === 'sea')   { f.type = 'lowpass'; f.frequency.value = 700; lfo.frequency.value = 0.09; lfoG.gain.value = 0.5; const sw = ctx.createGain(); sw.gain.value = 0.6; lfoG.connect(sw.gain); f.connect(sw); sw.connect(out); }
+  if (kind === 'sea')   { f.type = 'lowpass'; f.frequency.value = 700; lfo.frequency.value = 0.09; lfoG.gain.value = 0.5; const sw = ctx.createGain(); sw.gain.value = 0.6; lfoG.connect(sw.gain); f.connect(sw); sw.connect(bus); }
   if (kind === 'fire' || kind === 'night') { f.type = 'lowpass'; f.frequency.value = kind === 'fire' ? 300 : 180; lfo.frequency.value = 0.05; lfoG.gain.value = 40; lfoG.connect(f.frequency); }
-  lfo.connect(lfoG); src.connect(f); if (kind !== 'sea') f.connect(out);
+  lfo.connect(lfoG); src.connect(f); if (kind !== 'sea') f.connect(bus);
   let timer = null;
-  if (kind === 'fire') timer = setInterval(() => { if (Math.random() < 0.55) ambPop(ctx, out, 1800 + Math.random() * 2500, 0.012, 0.5); }, 140);
-  if (kind === 'night') timer = setInterval(() => { if (Math.random() < 0.5) ambChirp(ctx, out); }, 900);
+  if (kind === 'fire') timer = setInterval(() => { if (Math.random() < 0.55) ambPop(ctx, bus, 1800 + Math.random() * 2500, 0.012, 0.5); }, 140);
+  if (kind === 'night') timer = setInterval(() => { if (Math.random() < 0.5) ambChirp(ctx, bus); }, 900);
   src.start(); lfo.start();
-  return { out, stop: () => { clearInterval(timer); stops.forEach(n => { try { n.stop(); } catch {} }); setTimeout(() => out.disconnect(), 50); } };
+  const node = { out, trim, meter, kind, stop: () => {
+    clearInterval(timer); clearInterval(node._norm);
+    stops.forEach(n => { try { n.stop(); } catch {} });
+    setTimeout(() => [out, bus, trim, meter, weight].forEach(n => { try { n.disconnect(); } catch {} }), 50);
+  } };
+  ambNormalize(node);
+  return node;
 }
 function ambPop(ctx, out, freq, dur, vol) {
   const o = ctx.createBufferSource(); o.buffer = noiseBuffer.cache || (noiseBuffer.cache = noiseBuffer(ctx, false));
@@ -157,5 +268,5 @@ function ambScene(c) {
   try { AMB.ctx = AMB.ctx || new (window.AudioContext || window.webkitAudioContext)(); AMB.ctx.resume?.(); } catch { return; }
   AMB.nodes = ambBuild(kind); ambLevel();
 }
-function ambLevel() { if (AMB.nodes.out && AMB.ctx) try { AMB.nodes.out.gain.setTargetAtTime(ambVol() * (AMB.kind === 'night' ? 0.6 : 1), AMB.ctx.currentTime, 0.8); } catch {} }
+function ambLevel() { if (AMB.nodes.out && AMB.ctx) try { AMB.nodes.out.gain.setTargetAtTime(ambVol(), AMB.ctx.currentTime, 0.8); } catch {} }
 const AMB_LABEL = { rain:'Rain', wind:'Wind', sea:'Waves', fire:'Fire crackle', night:'Night crickets' };

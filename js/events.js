@@ -142,6 +142,12 @@ document.addEventListener('click', e => {
     case 'gamesettings': openModal('game', S.modal === 'game' ? S.modalTab : null); break;
     case 'gset': setPath(S.settings, el.dataset.path, JSON.parse(el.dataset.v)); saveSettings(); musicScene(cur()); musicLevel(); renderModal(); break;
     case 'musicskip': musicSkip(); break;
+    case 'soundtest': { const k = el.dataset.k;
+      if (k === 'stop') soundTestStop(true);
+      else if (k === 'music') soundTestMusic();
+      else if (k === 'amb') ambTest();
+      else soundTestMix();
+      break; }
     case 'cidreset': S.settings.drive.clientId = DEFAULT_CLIENT_ID; saveSettings(); renderModal(); toast('Client ID fixed. Tap Connect & sync.'); break;
     case 'modelpick': S.modelPick = S.modelPick === el.dataset.id ? null : el.dataset.id; S.modelQ = ''; S.modelQOpen = false; refreshConnUI(); break;
     case 'modelset': { const cn = conns().find(x => x.id === el.dataset.id); if (cn && el.dataset.m) { cn.model = el.dataset.m.trim(); cn.status = ''; cn.note = ''; S.modelPick = null; S.modelQ = ''; S.modelQOpen = false; saveSettings(); setupConn(cn); } break; }
@@ -303,7 +309,7 @@ document.addEventListener('input', e => {
     if (['drive.idleSync', 'drive.autoSync'].includes(el.dataset.bind)) armIdleSync();   /* take effect straight away */
     if (el.dataset.bind === 'drive.folder') { Drive.files = {}; DriveImg.index = null; DriveImg.folder = null; DriveImg.loading = null; DriveImg.dirs = {}; DriveImg.palDirs = {}; }   /* forget ids cached from the old folder */
     if (el.dataset.bind === 'image.refWeight') { const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = Math.round(v * 100) + '%'; }
-    if (/^ui\.(music|amb|voiceVol|narr)/.test(el.dataset.bind)) { musicScene(cur()); musicLevel(); voiceLevel(); const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : pct(v); }
+    if (/^ui\.(music|amb|voiceVol|narr)/.test(el.dataset.bind)) { musicScene(cur()); musicLevel(); voiceLevel(); soundTestLevel(); const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : pct(v); }
     if (el.tagName === 'SELECT' || el.dataset.bind === 'drive.folder') { if (el.tagName === 'SELECT') renderModal(); else { const h = el.closest('label')?.nextElementSibling; if (h && h.classList.contains('hint')) { const fid = folderIdFrom(el.value); h.innerHTML = fid ? `Folder ID: <code>${esc(fid)}</code>` : '<span style="color:var(--red)">Paste a Google Drive folder link.</span>'; } } }
   } else if (el.id === 'bridgeTokenIn') { LS.set('iq.bridgeToken', el.value.trim()); }   /* stays on this device, never in the synced settings */
   else if (el.dataset.vault) { S.vaultDraft = el.value; }   /* the vault passphrase is never written to settings */
@@ -354,6 +360,7 @@ document.addEventListener('change', e => {
     cfg.steps = t.steps; cfg.cfg = t.cfg; cfg.sampler = t.sampler; cfg.scheduler = t.scheduler;
     if (t.shape) cfg.shape = t.shape;   /* Big Love XL opens square 896, as in Forge */
     if (t.hires !== undefined) cfg.hires = t.hires;
+    cfg.tuningRev = cfg.model ? forgeModelRev(cfg.model) : undefined;
     forgeCfgSave();
     const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML();
     return;
@@ -381,6 +388,7 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'askText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('[data-act="asksend"]')?.click(); }
   if (e.target.id === 'diceVal' && e.key === 'Enter') { e.preventDefault(); answerDice(false); }
   if (e.target.id === 'saveName' && e.key === 'Enter') { e.preventDefault(); $('[data-act="savenew"]')?.click(); }
+  if (e.key === 'Escape' && $('#drawerWrap')?.classList.contains('on')) { openDrawer(false); return; }
   if (e.key === 'Escape' && S.modal) closeModal();
 });
 /* Sync when you come back to the app, and push pending changes right away when you leave it
@@ -397,12 +405,15 @@ document.addEventListener('visibilitychange', () => {
   /* v3: SDXL-native portrait by default, at full size, instead of the old 850-square shape */
   if (!S.settings.image.v3) { S.settings.image.v3 = true; if (!S.settings.image.size || S.settings.image.size === 'square') S.settings.image.size = 'portrait'; if ((S.settings.image.forgeRes || 'fast') === 'fast') S.settings.image.forgeRes = 'full'; LS.set('iq.settings', S.settings); }
   if (typeof normalizeForgePreset === 'function' && normalizeForgePreset(false)) LS.set('iq.settings', S.settings);
+  /* per-model tunings saved by an older build give way to the current built-in numbers */
+  if (typeof forgeTuningMigrate === 'function' && forgeTuningMigrate()) LS.set('iq.settings', S.settings);
   applyUI();
   /* a saved settings file still pointing at the old built-in folder moves to the current one */
   if (folderIdFrom(S.settings.drive.folder) === LEGACY_DRIVE_FOLDER) { S.settings.drive.folder = DEFAULT_DRIVE_FOLDER; saveSettings(false); }
   Drive.init(); saveCampaigns();
   const last = LS.get('iq.active', null);
-  renderLibrary();   /* always open on Home; the Continue button resumes the last story */
+  /* signed out: the front door, otherwise Home (the Continue button resumes the last story) */
+  if (typeof signedIn === 'function' && !signedIn()) renderGate(); else renderLibrary(true);
   if (!isPhone() && !conns().some(c => c.preset === 'ollama') && (!LS.get('iq.ollamaProbed', false) || !textReady())) {
     LS.set('iq.ollamaProbed', true);
     detectOllama({ quiet: true }).then(found => { if (found && S.view === 'library') renderLibrary(); });

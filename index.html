@@ -6,7 +6,7 @@
 <title>Outer Realm</title>
 <meta name="description" content="Personal AI Game Master — solo tabletop RPG with free AI models">
 <meta name="theme-color" content="#0b0c1d">
-<meta name="build" content="556ff86 · 2026-12-03">
+<meta name="build" content="003a646 · 2026-12-04">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,6 +17,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1803c42b">
 <link rel="stylesheet" href="css/realm.css?v=422c886d">
+<link rel="stylesheet" href="css/ui.css?v=98dc9d16">
+<script>/* pick the saved theme before the first paint, so the app never flashes the wrong one */
+try { var s = JSON.parse(localStorage.getItem('iq.settings') || '{}'); document.documentElement.dataset.theme = s && s.ui && s.ui.theme === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
 </head>
 <body>
 <div id="app"></div>
@@ -25,19 +28,19 @@
 <input type="file" id="importFile" accept="application/json,.json" class="hidden">
 <input type="file" id="bibleFile" accept=".md,.txt,.markdown,text/plain,text/markdown" hidden>
 <input type="file" id="keysFile" accept=".txt,.json,.env,text/plain,application/json" class="hidden">
-<script src="js/core.js?v=e0af3424"></script>
+<script src="js/core.js?v=1b7351da"></script>
 <script src="js/ageguard.js?v=5ab78156"></script>
 <script src="js/profile.js?v=484934b0"></script>
 <script src="js/stories.js?v=2e656418"></script>
 <script src="js/ai.js?v=16cf9a07"></script>
 <script src="js/turn.js?v=ae44aa36"></script>
 <script src="js/story.js?v=90e69f3a"></script>
-<script src="js/voice.js?v=81e10aca"></script>
-<script src="js/music.js?v=c755dc22"></script>
+<script src="js/voice.js?v=cf34ee63"></script>
+<script src="js/music.js?v=887af439"></script>
 <script src="js/turnfmt.js?v=ff351086"></script>
 <script src="js/companion.js?v=93ac0d1e"></script>
 <script src="js/research.js?v=32ca60af"></script>
-<script src="js/images.js?v=59dd36ae"></script>
+<script src="js/images.js?v=19889558"></script>
 <script src="js/sealed.js?v=e76e3793"></script>
 <script src="js/vault.js?v=e0785cd0"></script>
 <script src="js/storydoc.js?v=15924552"></script>
@@ -45,17 +48,18 @@
 <script src="js/memory.js?v=fbc72665"></script>
 <script src="js/storybible.js?v=ef129cc3"></script>
 <script src="js/pals.js?v=0fbe82b9"></script>
-<script src="js/screens.js?v=14dff730"></script>
+<script src="js/screens.js?v=59422f4e"></script>
 <script src="js/setup.js?v=ef76bb8a"></script>
-<script src="js/home.js?v=e2e75f55"></script>
+<script src="js/home.js?v=61e68d53"></script>
 <script src="js/panel.js?v=6a5fed09"></script>
-<script src="js/gamesettings.js?v=e2ca35b1"></script>
+<script src="js/gamesettings.js?v=7425133e"></script>
 <script src="js/palbuild.js?v=0576023e"></script>
 <script src="js/pics.js?v=b20e7b41"></script>
 <script src="js/encounter.js?v=d57ac941"></script>
 <script src="js/shop.js?v=f588716e"></script>
 <script src="js/extras.js?v=6d88c2ca"></script>
 <script src="js/book.js?v=10c0de9b"></script>
-<script src="js/events.js?v=c928130f"></script>
+<script src="js/gate.js?v=59e85f40"></script>
+<script src="js/events.js?v=140117e0"></script>
 </body>
 </html>

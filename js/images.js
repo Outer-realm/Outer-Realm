@@ -62,12 +62,35 @@ const FORGE_MODEL_TUNING = [
   { re: /sd[-_ ]?1\.?5|sd15|v1-5|realistic[-_ ]?vision|epicrealism|dreamshaper(?!.*xl)/i, steps: 25, cfg: 5.5, sampler: 'DPM++ 2M', scheduler: 'Karras' },
   { re: /./, steps: 25, cfg: 6, sampler: 'DPM++ 2M', scheduler: 'Karras' }
 ];
-function forgeModelDefaults(model) {
+function forgeModelTuning(model) {
   const m = String(model === undefined || model === null || model === '' ? picCheckpoint() : model);
-  const hit = FORGE_MODEL_TUNING.find(x => x.re.test(m)) || FORGE_MODEL_TUNING[FORGE_MODEL_TUNING.length - 1];
+  return FORGE_MODEL_TUNING.find(x => x.re.test(m)) || FORGE_MODEL_TUNING[FORGE_MODEL_TUNING.length - 1];
+}
+function forgeModelDefaults(model) {
+  const hit = forgeModelTuning(model);
   const out = { steps: hit.steps, cfg: hit.cfg, sampler: hit.sampler, scheduler: hit.scheduler };
   if (hit.shape) out.shape = hit.shape;   /* Big Love opens square, like its own window */
   if (hit.hires !== undefined) out.hires = hit.hires;
+  return out;
+}
+/* The numbers in force for a model, written down. A tuning saved under different numbers is
+   stale and gives way to the current ones, so changing a row above is all it takes: there is
+   no version to remember to bump. */
+function forgeModelRev(model) {
+  const d = forgeModelDefaults(model);
+  return [d.steps, d.cfg, d.sampler, d.scheduler, d.shape || '', d.hires === undefined ? '' : (d.hires ? 'hires' : 'no-hires')].join('|');
+}
+/* A saved tuning only counts while it was made under these numbers; one saved by an older build
+   is replaced instead of masking the new numbers, so nothing has to be cleared by hand. */
+function forgeTuningMerge(model, saved) {
+  const keep = saved && typeof saved === 'object' && String(saved.rev || '') === forgeModelRev(model);
+  const out = { ...forgeModelDefaults(model), ...(keep ? saved : {}) };
+  delete out.rev;   /* the stamp belongs to the stored tuning, not to the panel's settings */
+  if (!forgeScheduleKey(out.scheduler)) {
+    const split = forgeSamplerSplit(out.sampler);
+    out.sampler = split.sampler;
+    if (split.scheduler) out.scheduler = split.scheduler;
+  }
   return out;
 }
 
@@ -331,7 +354,7 @@ function localImageUrl(prompt, seed, c, neg = '', ref = null, subject = null, mo
   if (LOCAL.fail[job.k] && Date.now() - (LOCAL.failAt?.[job.k] || 0) < 30000) return localFailURL(job.k);
   if (LOCAL.fail[job.k]) delete LOCAL.fail[job.k];
   if (!LOCAL.jobs[job.k]) {
-    LOCAL.jobs[job.k] = job; LOCAL.queue.push(job); setTimeout(pumpLocal, 0);
+    LOCAL.jobs[job.k] = job; LOCAL.queue.push(job); paintHudUpdate(); setTimeout(pumpLocal, 0);
     /* pictures paint in the background, one at a time, so the story never waits on the graphics card */
     if (LOCAL.queue.length > 1 && Date.now() - (LOCAL.saidQueueAt || 0) > 20000) {
       LOCAL.saidQueueAt = Date.now();
@@ -340,6 +363,30 @@ function localImageUrl(prompt, seed, c, neg = '', ref = null, subject = null, mo
   }
   return localPH(job.k);
 }
+/* ---------- how the background pictures are going ----------
+   Forge gives no progress for a job waiting in the queue, so the card counts finished pictures and
+   learns how long one takes here: that is enough for a percentage and an honest-ish ETA. */
+const PAINT = { total: 0, done: 0, secs: [], hide: null };
+function paintHudUpdate() {
+  let el = $('#paintHud');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'paintHud'; el.className = 'paintHud'; el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  const left = LOCAL.queue.length + (LOCAL.cur ? 1 : 0);
+  PAINT.total = Math.max(PAINT.total, PAINT.done + left);
+  clearTimeout(PAINT.hide);
+  el.classList.toggle('on', left > 0);
+  if (!left) { PAINT.hide = setTimeout(() => { PAINT.total = 0; PAINT.done = 0; PAINT.secs = []; }, 1200); return; }
+  const total = Math.max(PAINT.total, 1);
+  const pct = clamp(Math.round(PAINT.done / total * 100), 0, 99);
+  const avg = PAINT.secs.length ? PAINT.secs.reduce((a, b) => a + b, 0) / PAINT.secs.length : 24;
+  const secs = Math.max(2, Math.round(avg * Math.max(0.5, left - 0.5)));
+  const eta = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`;
+  el.innerHTML = `<div class="phTop"><span class="phDot"></span><b>Painting pictures</b><span class="phPct">${pct}%</span></div>
+    <div class="phBar"><i style="width:${Math.max(6, pct)}%"></i></div>
+    <div class="phMeta">${left} left · about ${eta} to go</div>`;
+}
 async function pumpLocal() {
   if (LOCAL.running) return; LOCAL.running = true;
   try {
@@ -347,6 +394,7 @@ async function pumpLocal() {
       /* never paint while the story AI is mid-turn: they'd fight over the graphics card (low-memory warnings, slow turns) */
       for (let w = 0; S.busy && S.settings.image.forgeShare !== false && w < 600; w++) await new Promise(r => setTimeout(r, 1000));
       const job = LOCAL.queue.pop();   /* newest first: the scene you're looking at paints before old thumbnails */
+      LOCAL.cur = job; const t0 = Date.now(); paintHudUpdate();
       try {
         let blob = await IDB.get(job.k);
         if (!blob) { blob = await DriveImg.get(job.k); if (blob) IDB.put(job.k, blob); }
@@ -360,7 +408,10 @@ async function pumpLocal() {
         }
         LOCAL.url[job.k] = URL.createObjectURL(blob);
       } catch (e) { LOCAL.fail[job.k] = e.message || String(e); (LOCAL.failAt = LOCAL.failAt || {})[job.k] = Date.now(); }
-      LOCAL.cur = null; delete LOCAL.jobs[job.k]; swapLocal(job.k);
+      /* only real painting counts towards the ETA; a cached picture is instant */
+      const took = (Date.now() - t0) / 1000;
+      if (took > 1) { PAINT.done++; PAINT.secs.push(took); if (PAINT.secs.length > 6) PAINT.secs.shift(); }
+      LOCAL.cur = null; delete LOCAL.jobs[job.k]; swapLocal(job.k); paintHudUpdate();
       LOCAL.forgeNote = ''; LOCAL.forgeCrashed = false; LOCAL.statusAt = 0; LOCAL.statusBusy = false;
     }
   } finally { LOCAL.running = false; }

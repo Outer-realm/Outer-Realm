@@ -35,6 +35,11 @@ SEARXNG = 'http://127.0.0.1:8888'
 PORT = 7861
 BASE = os.path.dirname(os.path.abspath(__file__))
 PICTURE_DIR = os.path.join(BASE, 'pictures')   # every picture painted through the helper is written here too
+# Kokoro voices go in a "voice" folder beside this file. Helpers started from E:\Forge but installed when
+# the helper still lived in webui left the 500 MB voice folder behind, so look there too instead of
+# reporting voices as missing.
+VOICE_DIRS = [os.path.join(BASE, 'voice'),
+              os.path.join(BASE, 'webui_forge_cu121_torch231', 'webui', 'voice')]
 # Forge's own launcher: two folders up, next to the webui folder this helper lives in
 FORGE_START = os.path.normpath(os.path.join(BASE, '..', '..', 'start-forge.bat'))
 ALLOWED = {'https://ironquillstories.netlify.app', 'https://outer-realm.netlify.app'}
@@ -50,7 +55,15 @@ MAX_TEXT = 16000       # characters of readable text returned
 
 # ---------- voices (Kokoro) ----------
 HERE = BASE
-VOICE_DIR = os.path.join(HERE, 'voice')
+
+
+def voices_in(d):
+    return (os.path.isfile(os.path.join(d, 'kokoro-v1.0.onnx'))
+            and os.path.isfile(os.path.join(d, 'voices-v1.0.bin'))
+            and os.path.isdir(os.path.join(d, 'lib', 'kokoro_onnx')))
+
+
+VOICE_DIR = next((d for d in VOICE_DIRS if voices_in(d)), VOICE_DIRS[0])
 VOICE_LIB = os.path.join(VOICE_DIR, 'lib')      # kept apart so it never touches Forge's own packages
 VOICE_MODEL = os.path.join(VOICE_DIR, 'kokoro-v1.0.onnx')
 VOICE_BANK = os.path.join(VOICE_DIR, 'voices-v1.0.bin')
@@ -60,7 +73,7 @@ _kokoro, _kokoro_err, _kokoro_lock = None, '', threading.Lock()
 
 
 def voices_installed():
-    return os.path.isfile(VOICE_MODEL) and os.path.isfile(VOICE_BANK) and os.path.isdir(os.path.join(VOICE_LIB, 'kokoro_onnx'))
+    return voices_in(VOICE_DIR)
 
 
 def kokoro():

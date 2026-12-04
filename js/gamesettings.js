@@ -6,6 +6,9 @@ const seg = (path, opts) => {   /* a row of buttons; opts: [[value, label, small
 };
 const slider = (path, label, min, max, step, show) => { const v = Number(getPath(S.settings, path)); return `<label class="f"><span>${label} <i class="sval">${show(v)}</i></span><input type="range" min="${min}" max="${max}" step="${step}" data-bind="${path}" value="${v}" style="width:100%;accent-color:var(--gold)"></label>`; };
 const pct = v => Math.round(v * 100) + '%';
+/* a volume slider with a Test button: music and ambience only otherwise play during a game, so the level
+   could never be heard while it was being set. The preview follows the slider as it moves. */
+const volRow = (path, label, kind, btn = 'Test') => `<div class="volrow">${slider(path, label, 0, 1, 0.01, pct)}<button class="btn sm ghost voltest" data-act="soundtest" data-k="${kind}">${icon('speaker')} ${btn}</button></div>`;
 
 function gameSettingsHTML() {
   const c = cur(); const tabsList = [['dice', '🎲 Dice'], ['sound', '🔊 Sound'], ['flow', '📖 Game flow']];
@@ -25,16 +28,21 @@ function gameSettingsHTML() {
   } else if (tab === 'sound') {
     body = `<div class="sect" style="font-size:18px;margin-top:0">Background music</div>
       ${seg('ui.music', [[true, 'On', 'Changes with the scene'], [false, 'Off', '']])}
-      ${ui.music !== false ? `${slider('ui.musicVol', 'Music volume', 0, 1, 0.01, pct)}
+      ${ui.music !== false ? `${volRow('ui.musicVol', 'Music volume', 'music')}
       <label class="f"><span>What plays</span><select data-bind="ui.musicMood"><option value="auto" ${(ui.musicMood || 'auto') === 'auto' ? 'selected' : ''}>Automatic: follows the scene (calm, town, battle, dread…)</option>${MOOD_KEYS.map(k => `<option value="${k}" ${ui.musicMood === k ? 'selected' : ''}>Always: ${esc(MOODS[k].label)}</option>`).join('')}</select></label>
       <p class="hint" id="musicNow">${musicNowHTML()}</p>
       <p class="hint">Music gets quieter while voices read, and switches when a fight starts or the mood changes.</p>` : ''}
       <div class="sect" style="font-size:18px">Ambient sounds</div>
       ${seg('ui.ambience', [[true, 'On', 'Rain, wind, waves, fire, night'], [false, 'Off', '']])}
-      ${ui.ambience !== false ? `${slider('ui.ambVol', 'Ambience volume', 0, 1, 0.01, pct)}
-      <p class="hint">Made from the weather and the place in the story${AMB.kind ? `: now <b>${AMB_LABEL[AMB.kind]}</b>` : ''}.</p>` : ''}
+      ${ui.ambience !== false ? `${volRow('ui.ambVol', 'Ambience volume', 'amb')}
+      <p class="hint">Made from the weather and the place in the story${AMB.kind ? `: now <b>${AMB_LABEL[AMB.kind]}</b>` : ''}. Test plays rain, then wind, waves, fire and crickets on each press. Every kind is levelled to the same loudness, so a scene change is never a jump in volume. A quiet town scene has no ambience at all.</p>` : ''}
       <div class="sect" style="font-size:18px">Voices</div>
       ${voiceSettingsHTML()}
+      <div class="sect" style="font-size:18px">Hear the balance</div>
+      <p class="hint">All three at once, the way a scene sounds: music, ambience, a narrator and a character line. The music dips while the voices speak.</p>
+      <button class="btn" data-act="soundtest" data-k="mix">${icon('speaker')} Play the mix</button>
+      <button class="btn sm ghost" data-act="soundtest" data-k="stop">Stop</button>
+      <p class="hint" id="soundTestNow" style="display:none;color:var(--ink)"></p>
       <div class="sect" style="font-size:18px">Music credits</div>
       <p class="hint">Free music under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> license. ${MUSIC_CREDITS.map(m => `Music by <b>${esc(m.who)}</b> (<a href="${m.url}" target="_blank" rel="noopener">${esc(m.url.replace('https://', ''))}</a>)`).join('; ')}. Tracks were re-encoded to load faster; nothing else was changed.</p>`;
   } else if (tab === 'flow') {

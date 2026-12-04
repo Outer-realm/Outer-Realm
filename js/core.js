@@ -181,7 +181,7 @@ const DEFAULT_SETTINGS = {
     avoid:'film grain, noise, gritty texture, oversharpened, rough skin texture, low quality, compression artifacts' },
   drive:{ clientId: DEFAULT_CLIENT_ID, folder: DEFAULT_DRIVE_FOLDER, autoSync:true, idleSync:20, vault:true, vaultRemember:true },   /* minutes of quiet before an automatic sync; 0 = off. The vault holds the encrypted keys file. */
   net:  { on:true, auto:true },
-  ui:   { narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
+  ui:   { theme:'dark', narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
   updatedAt: 0
 };
 
@@ -200,8 +200,16 @@ const cur = () => S.campaigns[S.activeId];
 function saveSettings(touchIt = true) { if (typeof normalizeForgePreset === 'function') normalizeForgePreset(false); if (touchIt) S.settings.updatedAt = Date.now(); LS.set('iq.settings', S.settings); applyUI(); }
 function saveCampaigns() { LS.set('iq.campaigns', S.campaigns); LS.set('iq.deleted', S.deleted); }
 function touch(c) { if (c.players && c.mode === 'mp') c.players[c.activeP || 0] = c.character; c.updatedAt = Date.now(); saveCampaigns(); }
+/* light or dark: the whole skin swaps on this one attribute (css/ui.css holds both palettes) */
+const themePref = () => S.settings.ui.theme === 'light' ? 'light' : 'dark';
+function applyTheme() {
+  const t = themePref(); const r = document.documentElement;
+  r.dataset.theme = t;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#f6f1e7' : '#101216';
+}
+function setTheme(t) { S.settings.ui.theme = t === 'light' ? 'light' : 'dark'; saveSettings(false); applyTheme(); }
 function applyUI() {
-  const r = document.documentElement; r.style.setProperty('--narr', (S.settings.ui.narr || 17) + 'px');
+  const r = document.documentElement; r.style.setProperty('--narr', (S.settings.ui.narr || 17) + 'px'); applyTheme();
   /* free Netlify sites show a banner along the bottom on phones: keep a plain black strip there so it never covers the Send button */
   const g = S.settings.ui.bottomGap || 'phone';
   r.classList.toggle('nlgap', g === 'always' || (g === 'phone' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)));

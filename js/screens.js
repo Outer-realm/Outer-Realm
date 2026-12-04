@@ -197,7 +197,7 @@ function msgHTML(m, c, isLastGM) {
     if (S.editing === m.id) return `<div class="msg gm" data-id="${m.id}">${sceneHTML(m, c)}<div class="editbox"><textarea id="editText">${esc(m.text)}</textarea><div class="row" style="margin-top:8px"><button class="btn sm gold" data-act="editsave" data-mid="${m.id}">Save</button><button class="btn sm ghost" data-act="editcancel">Cancel</button></div></div></div>`;
     const checking = m.checking ? `<div class="notes"><span class="note"><span class="spin sm" style="display:inline-block;vertical-align:-3px;margin-right:6px"></span>${typeof m.checking === 'string' ? esc(m.checking) : 'Checking the scene…'}</span></div>` : '';
     const card = isLastGM && c.pendingRoll && c.pendingRoll.msgId === m.id && !S.busy ? rollCardHTML(c) : '';
-    return `<div class="msg gm ${m.streaming ? 'streaming' : ''}" data-id="${m.id}">${sceneHTML(m, c)}<div class="narr">${m.streaming ? (md(liveNarration(m.text)) || `<p style="color:var(--muted)"><em>${esc(m.phase || 'The Game Master considers…')}</em></p>`) : md(m.text)}</div>${checking}${compRollsHTML(m)}${isCompanion(c) ? notesHTML(m.notes) : shiftHTML(m.notes)}${m.handoutId ? (h => h ? handoutHTML(h) : '')(arr(c.handouts).find(x => x.id === m.handoutId)) : ''}${shopHTML(m, c)}${encLogHTML(m)}${isLastGM ? encOfferHTML(m, c) : ''}${card}${acts}</div>`;
+    return `<div class="msg gm ${m.streaming ? 'streaming' : ''}" data-id="${m.id}">${sceneHTML(m, c)}<div class="narr">    ${m.streaming ? (md(liveNarration(m.text)) || genHTML(m.phase)) : md(m.text)}</div>${checking}${compRollsHTML(m)}${isCompanion(c) ? notesHTML(m.notes) : shiftHTML(m.notes)}${m.handoutId ? (h => h ? handoutHTML(h) : '')(arr(c.handouts).find(x => x.id === m.handoutId)) : ''}${shopHTML(m, c)}${encLogHTML(m)}${isLastGM ? encOfferHTML(m, c) : ''}${card}${acts}</div>`;
   }
   if (m.role === 'player') return `<div class="msg player" data-id="${m.id}">${m.who ? `<div class="who">${esc(m.who)}</div>` : ''}<div class="b ${m.ooc ? 'ooc' : ''}">${m.ooc ? esc(m.text.replace(/^\(\(\s*|\s*\)\)$/g, '')) : m.mode ? turnHTML(m.text, m.mode) : esc(m.text)}</div></div>`;
   if (m.role === 'roll') {
@@ -264,6 +264,22 @@ function rollCardHTML(c) {
     ${actions}
     ${!res && !r.passive ? '<button class="link" data-act="skiproll" style="display:block;margin:6px auto 0">Skip — I\'ll do something else</button>' : ''}</div>`;
 }
+/* a reply being written: which phase it is in, a moving bar and a clock, so a slow model looks busy
+   instead of broken */
+function genHTML(phase) {
+  return `<div class="gen"><div class="genbar"><i></i></div><div class="genmeta"><span>${esc(phase || 'The Game Master is considering…')}</span><b class="genclock">0s</b></div></div>`;
+}
+let genTimer = null, genAt = 0;
+function startGenClock() {
+  if (!$('.gen')) { clearInterval(genTimer); genTimer = null; genAt = 0; return; }
+  if (!genAt) genAt = Date.now();
+  const tick = () => {
+    const el = $('.genclock');
+    if (!el) { clearInterval(genTimer); genTimer = null; genAt = 0; return; }
+    el.textContent = Math.max(0, Math.round((Date.now() - genAt) / 1000)) + 's';
+  };
+  tick(); if (!genTimer) genTimer = setInterval(tick, 1000);
+}
 function renderLog(scroll) {
   const c = cur(); const log = $('#log'); if (!c || !log) return;
   if (c.phase === 'session0') { log.innerHTML = session0LogHTML(c); renderHUD(); requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; }); return; }
@@ -271,7 +287,7 @@ function renderLog(scroll) {
   const lg = lastIndex(c, 'gm');
   const lastGmIsLast = lg >= 0 && c.messages.slice(lg + 1).every(m => m.role === 'err' || m.role === 'sys' || m.role === 'comp');
   log.innerHTML = c.messages.map((m, i) => msgHTML(m, c, i === lg && lastGmIsLast)).join('') + (turnSettled(c) ? choiceCardsHTML(c, turnSettled(c)) : '') + (S.compThinking ? `<div class="msg comp"><div class="port sm ph2">${esc(S.compThinking[0])}</div><div class="cb"><div class="cn">${esc(S.compThinking)}</div><span class="spin sm"></span></div></div>` : '') + recapHTML(c);
-  renderHUD(); if (S.panel) renderPanel();
+  renderHUD(); if (S.panel) renderPanel(); startGenClock();
   if (scroll || nearBottom) requestAnimationFrame(() => { log.style.scrollBehavior = 'auto'; log.scrollTop = log.scrollHeight; log.style.scrollBehavior = ''; });
 }
 let paintQueued = false;
@@ -312,13 +328,13 @@ function sendInput() {
 }
 
 /* ---------- modals ---------- */
-function openModal(kind, tab) { S.modal = kind; S.modalTab = tab || null; S.models = null; renderModal(); }
-function closeModal() { if (S.modal === 'levelup') S.lu = null; S.modal = null; $('#modalRoot').innerHTML = ''; if (S.view === 'game') { renderHUD(); renderLog(); renderDock(); } else if (S.view === 'library') renderLibrary(); else if (S.view === 'palchat') palRedraw(); else if (S.view === 'paledit') { const y = scrollY; renderPalEditor(); scrollTo(0, y); } }
+function openModal(kind, tab) { S.modal = kind; S.modalTab = tab || null; S.models = null; if (kind === 'settings' && tab) S.setJump = tab; renderModal(); }
+function closeModal() { if (S.modal === 'levelup') S.lu = null; if (typeof soundTestStop === 'function') soundTestStop(true); S.modal = null; $('#modalRoot').innerHTML = ''; if (S.view === 'game') { renderHUD(); renderLog(); renderDock(); } else if (S.view === 'library') renderLibrary(); else if (S.view === 'palchat') palRedraw(); else if (S.view === 'paledit') { const y = scrollY; renderPalEditor(); scrollTo(0, y); } }
 function renderModal() {
   const root = $('#modalRoot'); if (!S.modal) { root.innerHTML = ''; return; }
   const scroll = $('#modalBody')?.scrollTop || 0;
   let title = '', tabs = '', body = '';
-  if (S.modal === 'settings') { title = 'Settings'; [tabs, body] = settingsHTML(); }
+  if (S.modal === 'settings') { title = 'Settings'; [tabs, body] = settingsPageHTML(); }
   else if (S.modal === 'bible') { title = 'Story Bible'; body = bibleHTML(); }
   else if (S.modal === 'search') { [title, body] = searchModalHTML(); }
   else if (String(S.modal).startsWith('pal')) { [title, body] = palModalHTML(S.modal); }
@@ -338,8 +354,13 @@ function renderModal() {
   const again = !!root.querySelector('.modal');   /* re-drawing an open window: don't replay the open animation */
   root.innerHTML = `<div class="modal ${again ? 'still' : ''}" data-act="modalbg"><div class="sheet" role="dialog" aria-label="${title}">
     <div class="hd"><h2>${title}</h2><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button></div>
-    ${tabs ? `<div class="tabs">${tabs}</div>` : ''}<div class="bd" id="modalBody">${body}</div></div></div>`;
+    ${tabs ? `<div class="tabs ${S.modal === 'settings' ? 'setnav' : ''}">${tabs}</div>` : ''}<div class="bd" id="modalBody">${body}</div></div></div>`;
   const b = $('#modalBody'); if (b) b.scrollTop = scroll;
+  /* a link that asked for one section ("finish AI setup" and the like) lands on it */
+  if (S.modal === 'settings' && S.setJump) {
+    const jump = S.setJump; S.setJump = null;
+    setTimeout(() => { const sec = document.getElementById('set-' + jump); if (!sec) return; sec.scrollIntoView({ block: 'start' }); if (sec.animate) sec.animate([{ background: '#e3a44e26' }, { background: 'transparent' }], { duration: 1000 }); }, 40);
+  }
 }
 const tabBtn = (id, label, active) => `<button class="chip ${active === id ? 'on' : ''}" data-act="tab" data-id="${id}">${label}</button>`;
 const bindInput = (path, label, { type = 'text', ph = '', hint = '' } = {}) => `<label class="f"><span>${label}</span><input type="${type}" data-bind="${path}" value="${esc(getPath(S.settings, path) ?? '')}" placeholder="${esc(ph)}" ${type === 'password' ? 'autocomplete="off"' : ''}></label>${hint ? `<p class="hint">${hint}</p>` : ''}`;
@@ -433,6 +454,35 @@ function settingsHTML() {
       <button class="btn danger" data-act="wipe">Erase everything on this device</button>`;
   }
   return [tabs, body];
+}
+
+/* ---------- one Settings page ----------
+   Every setting in one scroll instead of four windows: the old tab bodies are reused as sections, so
+   nothing has to be maintained twice (Game Settings still opens on its own while you play). */
+function settingsPageHTML() {
+  const grab = (fn, key) => { const keep = S.modalTab; S.modalTab = key; try { return fn()[1] || ''; } finally { S.modalTab = keep; } };
+  const ai = grab(settingsHTML, 'ai'), images = grab(settingsHTML, 'images'), drive = grab(settingsHTML, 'drive'), data = grab(settingsHTML, 'data');
+  const dice = grab(gameSettingsHTML, 'dice'), sound = grab(gameSettingsHTML, 'sound'), flow = grab(gameSettingsHTML, 'flow');
+  const me = typeof accountName === 'function' ? accountName() : '';
+  const theme = typeof themePref === 'function' ? themePref() : 'dark';
+  const nav = [['appearance', 'Appearance'], ['ai', 'Story AI'], ['images', 'Pictures'], ['dice', 'Dice'], ['sound', 'Sound'], ['flow', 'Game flow'], ['drive', 'Drive'], ['data', 'Data']]
+    .map(([k, l]) => `<button data-act="setjump" data-k="${k}">${l}</button>`).join('');
+  const sec = (k, ico, title, note, inner) => `<section class="setsec" id="set-${k}"><h3>${icon(ico)} ${title}${note ? ` <small>${note}</small>` : ''}</h3>${inner}</section>`;
+  return [nav, `<div class="settingsPage">
+    ${sec('appearance', 'person', 'Appearance', 'light or dark, and who is signed in', `
+      <div class="themerow">
+        <button class="themecard ${theme === 'dark' ? 'on' : ''}" data-act="theme" data-v="dark"><span class="sw dark"></span><span><b>Dark</b><small>Ember on charcoal</small></span></button>
+        <button class="themecard ${theme === 'light' ? 'on' : ''}" data-act="theme" data-v="light"><span class="sw light"></span><span><b>Light</b><small>Ink on warm paper</small></span></button>
+      </div>
+      <div class="acctrow"><span class="av">${esc((me[0] || '?').toUpperCase())}</span><span class="grow"><b>${esc(me || 'Not signed in')}</b><br><small class="hint">The sign-in is local for now; real accounts come later.</small></span><button class="btn sm ghost" data-act="signout">Sign out</button></div>`)}
+    ${sec('ai', 'spark', 'Story AI', 'keys, quality and research', ai)}
+    ${sec('images', 'image', 'Pictures', 'scene art, portraits and Forge', images)}
+    ${sec('dice', 'swords', 'Dice', 'who rolls and how often', dice)}
+    ${sec('sound', 'speaker', 'Sound &amp; voices', 'music, ambience and narration', sound)}
+    ${sec('flow', 'book', 'Game flow', 'scene length, buttons and speed', flow)}
+    ${sec('drive', 'cloud', 'Google Drive', 'sync, the vault and pictures', drive)}
+    ${sec('data', 'grid', 'Display &amp; data', 'text size, backups and this device', data)}
+  </div>`];
 }
 
 /* ---------- connection & import components (Settings + Setup) ---------- */
@@ -582,14 +632,13 @@ function connsHTML() {
 
 
 /* moved here so Game Settings can show them */
-const voiceSettingsHTML = () => `${TTS || VOICE.pc ? `${slider('ui.voiceVol', 'Voice volume', 0, 1, 0.01, pct)}<label class="f"><span>Narration</span><select data-bind="ui.voice"><option value="off" ${S.settings.ui.voice === 'off' ? 'selected' : ''}>Off</option><option value="tap" ${S.settings.ui.voice === 'tap' ? 'selected' : ''}>Tap "Read" to hear a scene</option><option value="auto" ${S.settings.ui.voice === 'auto' ? 'selected' : ''}>Read every scene aloud automatically</option></select></label>
-      <label class="f"><span>Voices from</span><select data-bind="ui.voiceEngine"><option value="auto" ${(S.settings.ui.voiceEngine || 'auto') === 'auto' ? 'selected' : ''}>Automatic: natural PC voices when the helper has them</option><option value="pc" ${S.settings.ui.voiceEngine === 'pc' ? 'selected' : ''}>My PC (natural voices)</option><option value="device" ${S.settings.ui.voiceEngine === 'device' ? 'selected' : ''}>This device's built-in voices</option></select></label>
-      <p class="hint">${VOICE.pc ? '<b style="color:var(--green)">✓ Natural PC voices found.</b> 27 voices, male and female, US and UK.' : 'Natural PC voices: not found. On the PC run <b>Install voices.bat</b> once (in the same folder as the picture helper), then restart the helper.'} <button class="link" data-act="voicecheck">Check again</button></p>
+const voiceSettingsHTML = () => `${TTS || VOICE.pc ? `<div class="volrow">${slider('ui.voiceVol', 'Voice volume', 0, 1, 0.01, pct)}<button class="btn sm ghost voltest" data-act="voicetest">${icon('speaker')} Test</button></div><label class="f"><span>Narration</span><select data-bind="ui.voice"><option value="off" ${S.settings.ui.voice === 'off' ? 'selected' : ''}>Off</option><option value="tap" ${S.settings.ui.voice === 'tap' ? 'selected' : ''}>Tap "Read" to hear a scene</option><option value="auto" ${S.settings.ui.voice === 'auto' ? 'selected' : ''}>Read every scene aloud automatically</option></select></label>
+      <label class="f"><span>Voices from</span><select data-bind="ui.voiceEngine"><option value="auto" ${(S.settings.ui.voiceEngine || 'auto') === 'auto' ? 'selected' : ''}>Automatic: natural PC voices when the helper has them</option><option value="pc" ${S.settings.ui.voiceEngine === 'pc' && VOICE.pc ? 'selected' : ''}>My PC (natural voices)${VOICE.pc ? '' : ' — not found, this device is used'}</option><option value="device" ${S.settings.ui.voiceEngine === 'device' || (S.settings.ui.voiceEngine === 'pc' && !VOICE.pc) ? 'selected' : ''}>This device's built-in voices</option></select></label>
+      <p class="hint">${VOICE.pc ? '<b style="color:var(--green)">✓ Natural PC voices found.</b> 27 voices, male and female, US and UK.' : 'Natural PC voices: not found, so narrator voices come from this device for now. On the PC run <b>Install voices.bat</b> once (in the same folder as the picture helper), then restart the helper.'} <button class="link" data-act="voicecheck">Check again</button></p>
       ${engine() === 'pc' ? `<label class="f"><span>Narrator voice</span><select data-bind="ui.voicePC">${[...PC_VOICES.m, ...PC_VOICES.f].map(([id, l]) => `<option value="${id}" ${(S.settings.ui.voicePC || PC_NARRATOR) === id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`
         : `<label class="f"><span>Narrator voice</span><select data-bind="ui.voiceName"><option value="">Device default</option>${ttsVoices().map(v => `<option ${S.settings.ui.voiceName === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>`}
       ${bindCheck('ui.charVoices', 'Give every character their own voice: a male or female voice picked automatically and kept for the whole story')}
       <label class="f"><span>Speed (${S.settings.ui.voiceRate || 1}×)</span><input type="range" min="0.6" max="1.6" step="0.1" data-bind="ui.voiceRate" value="${S.settings.ui.voiceRate || 1}" style="width:100%;accent-color:var(--gold)"></label>
-      <button class="btn sm" data-act="voicetest" style="margin-top:8px">${icon('speaker')} Test voice</button>
       <p class="hint">The narrator reads the story; lines in quotes are spoken by whoever says them. Change any companion's voice in the Party screen. On iPhone, more built-in voices are under Settings → Accessibility → Spoken Content → Voices.</p>` : '<p class="hint">This browser has no built-in voices.</p>'}`;
 const typingSettingsHTML = () => `      <label class="f"><span>When I type plain text, it means</span><select data-bind="ui.typeMode"><option value="say" ${typeMode() === 'say' ? 'selected' : ''}>What my character says (✋ Action button for what they do)</option><option value="act" ${typeMode() === 'act' ? 'selected' : ''}>What my character does (💬 Say button for what they say)</option></select></label>
       <p class="hint">The buttons above the text box add the marks for you: ✋ Action puts *asterisks* around what you do, 💬 Say puts "quotes" around what you say, 💭 Thought wraps what you think in [[double brackets]] so the GM knows it was never said aloud, and (( )) Talk to GM is for questions or requests outside the story. Select some text first to wrap it.</p>

@@ -26,7 +26,9 @@ const VOICE = { pc: null, checkedAt: 0, items: [], gen: 0, playing: false, audio
 const voiceOn = () => S.settings.ui.voice !== 'off';
 const voiceVol = () => clamp(Number(S.settings.ui.voiceVol ?? 1), 0, 1);
 function voiceLevel() { try { if (VOICE.audio) VOICE.audio.volume = voiceVol(); } catch {} }
-const engine = () => { const e = S.settings.ui.voiceEngine || 'auto'; return e === 'device' ? 'device' : e === 'pc' ? 'pc' : VOICE.pc ? 'pc' : 'device'; };
+/* PC voices only when the helper actually has them: "My PC" pinned on a helper without TTS used to ask for
+   voices that could not be made, so every pick fell back to the device default and nothing ever changed. */
+const engine = () => (S.settings.ui.voiceEngine === 'device' ? 'device' : VOICE.pc ? 'pc' : 'device');
 async function checkPCVoices(force) {
   if (!force && VOICE.checkedAt && Date.now() - VOICE.checkedAt < 60000) return VOICE.pc;
   VOICE.checkedAt = Date.now();
@@ -243,12 +245,20 @@ async function runVoice() {
         let url = null;
         try { url = await mine; } catch (e) { console.warn('PC voice failed, using the device voice', e); VOICE.pc = false; }
         if (gen !== VOICE.gen) break;
-        if (url) await playUrl(url, gen, it.think ? 0.8 : 1); else await sayDevice({ ...it, voice: S.settings.ui.voiceName }, gen);
+        if (url) await playUrl(url, gen, it.think ? 0.8 : 1); else await sayDevice({ ...it, voice: pcFallbackVoice(it.voice) }, gen);
       } else await sayDevice(it, gen);
     }
   } finally { if (gen === VOICE.gen) { VOICE.playing = false; renderSpeakingState(); } }
 }
 function renderSpeakingState() { document.body.classList.toggle('speaking', VOICE.playing); musicDuck(VOICE.playing); }
+/* if the PC voice service drops out mid-story, keep the same kind of voice instead of the device default */
+function pcFallbackVoice(id) {
+  if (S.settings.ui.voiceName) return S.settings.ui.voiceName;
+  const g = /^[ab]f_/.test(String(id || '')) ? 'f' : /^[ab]m_/.test(String(id || '')) ? 'm' : '';
+  const en = ttsVoices().filter(v => /^en/i.test(v.lang));
+  const pick = en.find(v => devGender(v) === g) || en[0];
+  return pick ? pick.name : '';
+}
 
 /* ---------- what the rest of the app calls ---------- */
 function speakMessage(c, m, append = false) { if (c && m) queueSegments(c, messageSegments(c, m), append); }

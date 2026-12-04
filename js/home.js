@@ -10,20 +10,58 @@ Object.assign(ICON, {
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>',
-  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/>'
 });
 const LOGO = `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-24 16 16)"/><circle cx="16" cy="16" r="4.5" fill="currentColor"/><circle cx="26.5" cy="10" r="1.8" fill="currentColor"/></svg>`;
 const HOME_TABS = { games: ['swords', 'Games'], pals: ['heart', 'Companions'], discover: ['compass', 'Campaigns'], chars: ['person', 'Characters'], gallery: ['image', 'Gallery'], forge: ['panel', 'Forge'] };
 
+/* The bar stays tiny and the menu button carries everything else: on a narrow desktop the old row of
+   tabs ran off the edge with no way to scroll it, and the phone had the same trouble. */
+function openDrawer(on) {
+  const w = $('#drawerWrap'); if (!w) return;
+  w.classList.toggle('on', !!on); w.setAttribute('aria-hidden', on ? 'false' : 'true');
+  const b = $('.menubtn'); if (b) b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (on) setTimeout(() => w.querySelector('.drawer button')?.focus(), 130);
+}
 function topNavHTML(active) {
+  const me = typeof accountName === 'function' ? accountName() : '';
+  const theme = typeof themePref === 'function' ? themePref() : 'dark';
+  const item = (k, ic, label) => `<button class="${active === k ? 'on' : ''}" data-act="htab" data-t="${k}">${icon(ic)}<span>${label}</span><span class="dchev">›</span></button>`;
   return `<header class="topnav">
     <button class="brandmark" data-act="htab" data-t="games" aria-label="${APP} home">${LOGO}<span>${APP.toUpperCase()}</span></button>
-    <nav class="navtabs">${Object.entries(HOME_TABS).map(([k, [ic, label]]) => `<button class="tab ${active === k ? 'on' : ''}" data-act="htab" data-t="${k}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>
     <div class="navend">
+      <button class="iconbtn" data-act="themetoggle" aria-label="Switch between light and dark" title="Light or dark">${icon(theme === 'light' ? 'moon' : 'sun')}</button>
       <button class="iconbtn" data-act="sync" aria-label="Sync with Google Drive" title="Sync with Google Drive">${icon('cloud')}</button>
-      <button class="iconbtn" data-act="settings" aria-label="Settings" title="Settings">${icon('gear')}</button>
-      <button class="btn white" data-act="new">${icon('play')}<span>Start new game</span></button>
-    </div></header>`;
+      <button class="btn gold sm" data-act="new">${icon('play')}<span>New game</span></button>
+      <button class="iconbtn menubtn" data-act="menuopen" aria-label="Open the menu" aria-expanded="false">${icon('menu')}</button>
+    </div></header>
+    <div class="drawerwrap" id="drawerWrap" aria-hidden="true">
+      <div class="scrim" data-act="menuclose"></div>
+      <aside class="drawer" role="dialog" aria-label="Menu" aria-modal="true">
+        <div class="dhead">${LOGO}<div class="grow"><b>${APP}</b><small>${me ? 'Signed in as ' + esc(me) : 'Not signed in'}</small></div><button class="iconbtn" data-act="menuclose" aria-label="Close the menu">${icon('x')}</button></div>
+        <nav class="dnav">${Object.entries(HOME_TABS).map(([k, [ic, label]]) => item(k, ic, label)).join('')}</nav>
+        <div class="dsep"></div>
+        <div class="dtheme">
+          <button class="${theme === 'dark' ? 'on' : ''}" data-act="theme" data-v="dark">${icon('moon')} Dark</button>
+          <button class="${theme === 'light' ? 'on' : ''}" data-act="theme" data-v="light">${icon('sun')} Light</button>
+        </div>
+        <nav class="dnav">
+          <button data-act="settings">${icon('gear')}<span>All settings</span><span class="dchev">›</span></button>
+          ${cur() ? `<button data-act="gamesettings">${icon('gear')}<span>This game's settings</span><span class="dchev">›</span></button>` : ''}
+          <button data-act="setup">${icon('spark')}<span>Setup</span><span class="dchev">›</span></button>
+          <button data-act="guide">${icon('help')}<span>Rules &amp; guide</span><span class="dchev">›</span></button>
+        </nav>
+        <div class="dsep"></div>
+        <div class="dmini">
+          <button class="btn sm" data-act="export">${icon('download')} Backup</button>
+          <button class="btn sm" data-act="import">${icon('upload')} Restore</button>
+        </div>
+        <div class="dfoot"><p class="name">${me ? esc(me) : 'Guest'}</p><button class="btn danger wide" data-act="signout">${icon('person')} Sign out</button></div>
+      </aside>
+    </div>`;
 }
 const allGames = () => Object.values(S.campaigns).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 const gameKind = c => c.mode === 'companion' ? 'Companion' : c.mode === 'mp' ? 'Multiplayer' : 'Single player';
@@ -173,8 +211,8 @@ const FORGE_SAMPLERS_FALLBACK = FORGE_SAMPLER_NAMES;
 /* the panel's settings, remembered between visits (prompt and negative included) */
 function forgeCfg() {
   if (!FORGE_PAINT.cfg) {
-    let saved = null;
-    try { saved = JSON.parse(LS.get('iq.forgeCfg', '') || 'null'); } catch { saved = null; }
+    /* LS.get already parses the JSON it stored; parsing it twice silently threw the saved panel away */
+    const saved = LS.get('iq.forgeCfg', null);
     const cfg = { ...forgePanelDefault(), ...(saved && typeof saved === 'object' ? saved : {}) };
     /* an older panel kept the sampler and the schedule as one name: split it into Forge's two boxes */
     if (!forgeScheduleKey(cfg.scheduler)) {
@@ -183,9 +221,11 @@ function forgeCfg() {
       if (split.scheduler) cfg.scheduler = split.scheduler;
     }
     /* A model the player has not tuned yet starts from the numbers that suit it, so a freshly
-       picked checkpoint is not painted with the previous model's steps and CFG. */
+       picked checkpoint is not painted with the previous model's steps and CFG. Numbers saved by
+       an older build of the app give way to the current defaults instead of hiding them. */
     const key = String(cfg.model || '').trim();
-    if (key && !forgeTuningStore()[key]) Object.assign(cfg, forgeModelDefaults(key));
+    if (key && String(cfg.tuningRev || '') !== forgeModelRev(key)) Object.assign(cfg, forgeModelCfg(key));
+    cfg.tuningRev = key ? forgeModelRev(key) : undefined;
     FORGE_PAINT.cfg = cfg;
   }
   return FORGE_PAINT.cfg;
@@ -199,10 +239,17 @@ function forgeTuningStore() {
 }
 function forgeModelCfg(model) {
   const key = String(model || '').trim();
-  const saved = key ? forgeTuningStore()[key] : null;
-  const t = { ...forgeModelDefaults(key), ...(saved && typeof saved === 'object' ? saved : {}) };
-  if (!forgeScheduleKey(t.scheduler)) { const split = forgeSamplerSplit(t.sampler); t.sampler = split.sampler; if (split.scheduler) t.scheduler = split.scheduler; }
-  return t;
+  return forgeTuningMerge(key, key ? forgeTuningStore()[key] : null);
+}
+/* tunings saved by an older build are rewritten with the current numbers, so the next visit
+   already shows them (the phone picks the same change up through settings sync) */
+function forgeTuningMigrate() {
+  const store = forgeTuningStore();
+  let changed = false;
+  Object.keys(store).forEach(k => {
+    if (String(store[k] && store[k].rev || '') !== forgeModelRev(k)) { store[k] = { ...forgeTuningMerge(k, store[k]), rev: forgeModelRev(k) }; changed = true; }
+  });
+  return changed;
 }
 /* prompts kept for later (saved with your settings, so the phone has them too) */
 function savedPrompts() {
@@ -218,7 +265,7 @@ function savedPromptOptions() {
 function forgeModelCfgSave(model, cfg) {
   const key = String(model || '').trim(); if (!key) return;
   const t = forgeTuningStore();
-  t[key] = { steps: cfg.steps, cfg: cfg.cfg, sampler: cfg.sampler, scheduler: cfg.scheduler, shape: cfg.shape, hires: !!cfg.hires };
+  t[key] = { steps: cfg.steps, cfg: cfg.cfg, sampler: cfg.sampler, scheduler: cfg.scheduler, shape: cfg.shape, hires: !!cfg.hires, rev: forgeModelRev(key) };
   saveSettings(false);
 }
 function forgeSamplerList() { return arr(FORGE_PAINT.samplers).length ? FORGE_PAINT.samplers : FORGE_SAMPLERS_FALLBACK; }
@@ -408,7 +455,13 @@ function charsHTML() {
 /* ---------- home actions (called from the main click handler) ---------- */
 function homeAction(act, el) {
   switch (act) {
-    case 'htab': if (S.view === 'paledit' && typeof palLeaveOk === 'function' && !palLeaveOk()) return true; S.palDraft = null; S.palDraftAt = undefined; S.homeTab = el.dataset.t; S.view = 'library'; renderLibrary(); window.scrollTo?.(0, 0); return true;
+    case 'menuopen': openDrawer(true); return true;
+    case 'menuclose': openDrawer(false); return true;
+    case 'theme': setTheme(el.dataset.v); if (S.modal) renderModal(); else if (S.view === 'library') renderLibrary(); return true;
+    case 'themetoggle': setTheme(themePref() === 'light' ? 'dark' : 'light'); if (S.modal) renderModal(); else if (S.view === 'library') renderLibrary(); return true;
+    case 'signout': openDrawer(false); if (typeof signOut === 'function') signOut(); return true;
+    case 'setjump': { const sec = document.getElementById('set-' + el.dataset.k); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
+    case 'htab': if (S.view === 'paledit' && typeof palLeaveOk === 'function' && !palLeaveOk()) return true; S.palDraft = null; S.palDraftAt = undefined; S.homeTab = el.dataset.t; S.view = 'library'; openDrawer(false); renderLibrary(); window.scrollTo?.(0, 0); return true;
     case 'gfilter': S.gameFilter = el.dataset.k; renderLibrary(); return true;
     case 'gsel': S.gameSel = el.dataset.id; renderLibrary(); if (innerWidth < 760) $('.gprev')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true;
     case 'scenplay': { const sc = SCENARIOS.find(s => s.id === el.dataset.id) || SCENARIOS[0]; S.draft = newDraft(sc); S.draft.mode = 'solo'; S.addingPlayer = null; S.replacing = null; renderNew(); return true; }
