@@ -22,10 +22,13 @@ const DEV_F = /female|woman|zira|aria|jenny|samantha|karen|moira|tessa|fiona|vic
 const DEV_M = /\bmale\b|\bguy\b|david|\bmark\b|daniel|\balex\b|\bfred\b|aaron|arthur|gordon|rishi|oliver|\btom\b|thomas|reed|rocko|grandpa|eddy|ralph|albert|junior|ryan|george|christopher|\beric\b|brian|james|bruce|lee\b|diego|jorge|juan|luca|maged|rishi|xander|yuri|bad news|bahh|boing|bubbles|cellos|trinoids|whisper|zarvox/i;
 const devGender = v => DEV_M.test(v.name) && !/female/i.test(v.name) ? 'm' : DEV_F.test(v.name) ? 'f' : '';
 
-const VOICE = { pc: null, checkedAt: 0, items: [], gen: 0, playing: false, audio: null, cache: new Map() };
+const VOICE = { pc: null, checkedAt: 0, items: [], gen: 0, playing: false, audio: null, now: null, cache: new Map() };
 const voiceOn = () => S.settings.ui.voice !== 'off';
 const voiceVol = () => clamp(Number(S.settings.ui.voiceVol ?? 1), 0, 1);
-function voiceLevel() { try { if (VOICE.audio) VOICE.audio.volume = voiceVol(); } catch {} }
+const charVol = () => clamp(Number(S.settings.ui.charVol ?? 1), 0, 1);
+/* a line rides the fader for what it is: narration the narrator one, a character line its own. Thoughts are softer. */
+const lineVol = it => clamp((it && it.char ? charVol() : voiceVol()) * (it && it.think ? 0.8 : 1), 0, 1);
+function voiceLevel() { try { if (VOICE.audio) VOICE.audio.volume = lineVol(VOICE.now); } catch {} }
 /* PC voices only when the helper actually has them: "My PC" pinned on a helper without TTS used to ask for
    voices that could not be made, so every pick fell back to the device default and nothing ever changed. */
 const engine = () => (S.settings.ui.voiceEngine === 'device' ? 'device' : VOICE.pc ? 'pc' : 'device');
@@ -186,7 +189,7 @@ function unlockTTS() {
   if (TTS) try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
 }
 function stopVoice() {
-  VOICE.gen++; VOICE.items = []; VOICE.playing = false;
+  VOICE.gen++; VOICE.items = []; VOICE.playing = false; VOICE.now = null;
   try { VOICE.audio?.pause(); } catch {}
   if (TTS) try { speechSynthesis.cancel(); } catch {}
   renderSpeakingState();
@@ -198,7 +201,7 @@ function queueSegments(c, segs, append = false) {
   if (!append) stopVoice();
   for (const s of segs) {
     const voice = s.who ? voiceOf(c, s.who.ent, s.who.name) || narratorVoice() : narratorVoice();
-    for (const part of chunk(s.text)) VOICE.items.push({ text: part, voice, eng: engine(), think: !!s.think });
+    for (const part of chunk(s.text)) VOICE.items.push({ text: part, voice, eng: engine(), think: !!s.think, char: !!s.who });
   }
   if (!VOICE.playing) runVoice();
 }
@@ -212,11 +215,11 @@ function pcClip(item) {
   if (VOICE.cache.size > 60) VOICE.cache.delete(VOICE.cache.keys().next().value);
   return p;
 }
-function playUrl(url, gen, volMul = 1) {
+function playUrl(url, gen, item) {
   return new Promise(res => {
     const a = VOICE.audio = VOICE.audio || new Audio();
-    const done = () => { a.onended = a.onerror = null; res(); };
-    a.onended = done; a.onerror = done; a.src = url; a.volume = voiceVol() * volMul;
+    const done = () => { a.onended = a.onerror = null; VOICE.now = null; res(); };
+    a.onended = done; a.onerror = done; a.src = url; a.volume = lineVol(item); VOICE.now = item;
     a.play().catch(done);
     const watch = setInterval(() => { if (gen !== VOICE.gen) { clearInterval(watch); try { a.pause(); } catch {} done(); } else if (a.ended || a.error) clearInterval(watch); }, 250);
   });
@@ -228,7 +231,7 @@ function sayDevice(item, gen) {
     const v = ttsVoices().find(x => x.name === item.voice); if (v) u.voice = v;
     const rate = Number(S.settings.ui.voiceRate) || 1;
     /* the same character's voice, but lower, slower and quieter: a private thought, not dialogue */
-    u.rate = rate * (item.think ? 0.92 : 1); u.volume = voiceVol() * (item.think ? 0.8 : 1);
+    u.rate = rate * (item.think ? 0.92 : 1); u.volume = lineVol(item);
     if (item.think) u.pitch = 0.7;
     u.onend = u.onerror = () => res();
     speechSynthesis.speak(u);
@@ -245,7 +248,7 @@ async function runVoice() {
         let url = null;
         try { url = await mine; } catch (e) { console.warn('PC voice failed, using the device voice', e); VOICE.pc = false; }
         if (gen !== VOICE.gen) break;
-        if (url) await playUrl(url, gen, it.think ? 0.8 : 1); else await sayDevice({ ...it, voice: pcFallbackVoice(it.voice) }, gen);
+        if (url) await playUrl(url, gen, it); else await sayDevice({ ...it, voice: pcFallbackVoice(it.voice) }, gen);
       } else await sayDevice(it, gen);
     }
   } finally { if (gen === VOICE.gen) { VOICE.playing = false; renderSpeakingState(); } }
@@ -262,10 +265,10 @@ function pcFallbackVoice(id) {
 
 /* ---------- what the rest of the app calls ---------- */
 function speakMessage(c, m, append = false) { if (c && m) queueSegments(c, messageSegments(c, m), append); }
-function speak(text, voiceName, append = false) {   /* plain text in one voice (tests, short lines) */
+function speak(text, voiceName, append = false, char = false) {   /* plain text in one voice (tests, short lines) */
   if (!text) return; const c = cur() || { party: [], codex: [], character: {} };
   if (!append) stopVoice();
-  VOICE.items.push({ text: cleanSpeech(text), voice: voiceName || narratorVoice(), eng: engine() }); if (!VOICE.playing) runVoice();
+  VOICE.items.push({ text: cleanSpeech(text), voice: voiceName || narratorVoice(), eng: engine(), char }); if (!VOICE.playing) runVoice();
 }
 function autoSpeak(m, c) { if (S.settings.ui.voice === 'auto' && m) speakMessage(c, m, true); }
 function voicePickerHTML(attr, current, gender) {

@@ -28,18 +28,20 @@ function gameSettingsHTML() {
   } else if (tab === 'sound') {
     body = `<div class="sect" style="font-size:18px;margin-top:0">Background music</div>
       ${seg('ui.music', [[true, 'On', 'Changes with the scene'], [false, 'Off', '']])}
-      ${ui.music !== false ? `${volRow('ui.musicVol', 'Music volume', 'music')}
-      <label class="f"><span>What plays</span><select data-bind="ui.musicMood"><option value="auto" ${(ui.musicMood || 'auto') === 'auto' ? 'selected' : ''}>Automatic: follows the scene (calm, town, battle, dread…)</option>${MOOD_KEYS.map(k => `<option value="${k}" ${ui.musicMood === k ? 'selected' : ''}>Always: ${esc(MOODS[k].label)}</option>`).join('')}</select></label>
+      ${ui.music !== false ? `<label class="f"><span>What plays</span><select data-bind="ui.musicMood"><option value="auto" ${(ui.musicMood || 'auto') === 'auto' ? 'selected' : ''}>Automatic: follows the scene (calm, town, battle, dread…)</option>${MOOD_KEYS.map(k => `<option value="${k}" ${ui.musicMood === k ? 'selected' : ''}>Always: ${esc(MOODS[k].label)}</option>`).join('')}</select></label>
       <p class="hint" id="musicNow">${musicNowHTML()}</p>
       <p class="hint">Music gets quieter while voices read, and switches when a fight starts or the mood changes.</p>` : ''}
       <div class="sect" style="font-size:18px">Ambient sounds</div>
       ${seg('ui.ambience', [[true, 'On', 'Rain, wind, waves, fire, night'], [false, 'Off', '']])}
-      ${ui.ambience !== false ? `${volRow('ui.ambVol', 'Ambience volume', 'amb')}
-      <p class="hint">Made from the weather and the place in the story${AMB.kind ? `: now <b>${AMB_LABEL[AMB.kind]}</b>` : ''}. Test plays rain, then wind, waves, fire and crickets on each press. Every kind is levelled to the same loudness, so a scene change is never a jump in volume. A quiet town scene has no ambience at all.</p>` : ''}
+      ${ui.ambience !== false ? `<p class="hint">Made from the weather and the place in the story${AMB.kind ? `: now <b>${AMB_LABEL[AMB.kind]}</b>` : ''}. Test plays rain, then wind, waves, fire and crickets on each press. Every kind is levelled to the same loudness, so a scene change is never a jump in volume. A quiet town scene has no ambience at all.</p>` : ''}
       <div class="sect" style="font-size:18px">Voices</div>
       ${voiceSettingsHTML()}
-      <div class="sect" style="font-size:18px">Hear the balance</div>
-      <p class="hint">All three at once, the way a scene sounds: music, ambience, a narrator and a character line. The music dips while the voices speak.</p>
+      <div class="sect" style="font-size:18px">The mix</div>
+      <p class="hint">Four faders, one for each sound in a scene: the <b>music</b>, the <b>ambience</b>, the <b>narrator</b> reading, and the <b>characters</b> speaking. Test plays one on its own; Play the mix runs a short scene with all four, and the music dips while voices speak.</p>
+      ${volRow('ui.musicVol', 'Music', 'music')}
+      ${volRow('ui.ambVol', 'Ambience', 'amb')}
+      ${volRow('ui.voiceVol', 'Narrator', 'narr')}
+      ${volRow('ui.charVol', 'Characters', 'chars')}
       <button class="btn" data-act="soundtest" data-k="mix">${icon('speaker')} Play the mix</button>
       <button class="btn sm ghost" data-act="soundtest" data-k="stop">Stop</button>
       <p class="hint" id="soundTestNow" style="display:none;color:var(--ink)"></p>

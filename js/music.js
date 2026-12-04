@@ -156,22 +156,29 @@ function soundTestLevel() {
   if (TEST.music && !TEST.music.paused) { try { TEST.music.volume = musicVol(); } catch {} }
   if (TEST.amb && AMB.ctx) { try { TEST.amb.out.gain.setTargetAtTime(ambVol(), AMB.ctx.currentTime, 0.12); } catch {} }
 }
+/* a second voice, so a character line is never read in the narrator's voice */
+function charTestVoice() {
+  const narr = narratorVoice();
+  const pool = engine() === 'pc' ? ['am_michael', 'af_nova', 'bm_george', 'af_bella'] : ttsVoices().filter(v => /^en/i.test(v.lang)).map(v => v.name);
+  return pool.find(v => v !== narr) || narr;
+}
+/* the two voice faders on their own: one line from the narrator, one from a character */
+function soundTestNarrator() { soundTestNote('The narrator, at the level you set for narration.'); speak('The rain drums on the tavern roof, and the door swings open.'); }
+function soundTestChar() { soundTestNote('A character, at the level you set for characters.'); speak('You took your time. Sit down before the ale freezes.', charTestVoice(), false, true); }
 /* a tiny scene rather than one flat sentence: narration, a character with their own voice, narration again */
 function soundTestScene() {
-  const narr = narratorVoice();
-  const pool = engine() === 'pc' ? ['am_michael', 'am_adam', 'bm_george'] : ttsVoices().filter(v => /^en/i.test(v.lang)).map(v => v.name);
-  const other = pool.find(v => v !== narr) || narr;
-  [['Rain drums on the tavern roof. The door swings open, and cold air rolls across the floor.', narr],
-   ['You took your time. Sit down before the ale freezes.', other],
-   ['She slides a chipped tankard across the table, and waits.', narr]]
-    .forEach(([text, voice], i) => speak(text, voice, i > 0));
+  const narr = narratorVoice(), other = charTestVoice();
+  [['Rain drums on the tavern roof. The door swings open, and cold air rolls across the floor.', narr, false],
+   ['You took your time. Sit down before the ale freezes.', other, true],
+   ['She slides a chipped tankard across the table, and waits.', narr, false]]
+    .forEach(([text, voice, char], i) => speak(text, voice, i > 0, char));
 }
 /* music + ambience + the voices, so the balance between them can be judged in one go */
 function soundTestMix() {
   soundTestStop(); TEST.active = true;
   soundTestMusic(16);
   ambTest(14);
-  soundTestNote('Playing a short scene: music, ambience, a narrator and a character. Drag any of the three sliders to rebalance them.');
+  soundTestNote('Playing a short scene: music, ambience, a narrator and a character. Drag any fader to rebalance them.');
   if (typeof TTS !== 'undefined' && (TTS || VOICE.pc)) setTimeout(() => { if (!TEST.active) return; TEST.spoke = true; soundTestScene(); }, 2200);
 }
 function renderMusicNow() { const n = document.getElementById('musicNow'); if (n) n.innerHTML = musicNowHTML(); }

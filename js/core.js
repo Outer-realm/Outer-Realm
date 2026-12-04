@@ -181,7 +181,7 @@ const DEFAULT_SETTINGS = {
     avoid:'film grain, noise, gritty texture, oversharpened, rough skin texture, low quality, compression artifacts' },
   drive:{ clientId: DEFAULT_CLIENT_ID, folder: DEFAULT_DRIVE_FOLDER, autoSync:true, idleSync:20, vault:true, vaultRemember:true },   /* minutes of quiet before an automatic sync; 0 = off. The vault holds the encrypted keys file. */
   net:  { on:true, auto:true },
-  ui:   { theme:'dark', narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
+  ui:   { theme:'dark', narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, charVol:1, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
   updatedAt: 0
 };
 

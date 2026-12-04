@@ -146,6 +146,8 @@ document.addEventListener('click', e => {
       if (k === 'stop') soundTestStop(true);
       else if (k === 'music') soundTestMusic();
       else if (k === 'amb') ambTest();
+      else if (k === 'narr') soundTestNarrator();
+      else if (k === 'chars') soundTestChar();
       else soundTestMix();
       break; }
     case 'cidreset': S.settings.drive.clientId = DEFAULT_CLIENT_ID; saveSettings(); renderModal(); toast('Client ID fixed. Tap Connect & sync.'); break;
@@ -309,7 +311,7 @@ document.addEventListener('input', e => {
     if (['drive.idleSync', 'drive.autoSync'].includes(el.dataset.bind)) armIdleSync();   /* take effect straight away */
     if (el.dataset.bind === 'drive.folder') { Drive.files = {}; DriveImg.index = null; DriveImg.folder = null; DriveImg.loading = null; DriveImg.dirs = {}; DriveImg.palDirs = {}; }   /* forget ids cached from the old folder */
     if (el.dataset.bind === 'image.refWeight') { const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = Math.round(v * 100) + '%'; }
-    if (/^ui\.(music|amb|voiceVol|narr)/.test(el.dataset.bind)) { musicScene(cur()); musicLevel(); voiceLevel(); soundTestLevel(); const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : pct(v); }
+    if (/^ui\.(music|amb|voiceVol|charVol|narr)/.test(el.dataset.bind)) { musicScene(cur()); musicLevel(); voiceLevel(); soundTestLevel(); const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : pct(v); }
     if (el.tagName === 'SELECT' || el.dataset.bind === 'drive.folder') { if (el.tagName === 'SELECT') renderModal(); else { const h = el.closest('label')?.nextElementSibling; if (h && h.classList.contains('hint')) { const fid = folderIdFrom(el.value); h.innerHTML = fid ? `Folder ID: <code>${esc(fid)}</code>` : '<span style="color:var(--red)">Paste a Google Drive folder link.</span>'; } } }
   } else if (el.id === 'bridgeTokenIn') { LS.set('iq.bridgeToken', el.value.trim()); }   /* stays on this device, never in the synced settings */
   else if (el.dataset.vault) { S.vaultDraft = el.value; }   /* the vault passphrase is never written to settings */
