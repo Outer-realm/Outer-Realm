@@ -248,3 +248,10 @@ html[data-theme="light"] .tabs .chip.on{color:#fff}
 /* one fader per party member, tucked in under the Characters one */
 .charmix{margin:0 0 2px 16px;padding-left:12px;border-left:2px solid var(--line)}
 @media (max-width:420px){.charmix{margin-left:6px;padding-left:9px}}
+/* the level a voice really plays at, and a way back to 100% */
+.volrow .seff{font-style:normal;font-size:11px;letter-spacing:.02em;color:var(--ui-muted);background:var(--ui-panel2);border:1px solid var(--ui-line);border-radius:999px;padding:1px 6px;margin-left:4px;white-space:nowrap;text-transform:none}
+.volrow .mixreset{flex:0 0 auto;align-self:flex-end;padding:8px 5px;font-size:15px;line-height:1;color:var(--ui-muted);text-decoration:none}
+.volrow .mixreset:hover{color:var(--ui-ink)}
+.charmix.mixmore{margin-top:6px}
+.charmix.mixmore summary{cursor:pointer;font-size:12.5px;color:var(--ui-muted);padding:4px 0}
+.mixbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}

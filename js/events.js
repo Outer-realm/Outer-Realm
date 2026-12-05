@@ -94,7 +94,7 @@ document.addEventListener('click', e => {
       if (note) { const m = arr(c.messages).slice(-1)[0]; if (m) { m.notes = arr(m.notes); m.notes.push(note); } else toast(note.t); }
       renderModal(); break;
     }
-    case 'voicecheck': checkPCVoices(true).then(() => { renderModal(); toast(VOICE.pc ? 'Natural PC voices found.' : 'No PC voices found. Run Install voices.bat on the PC, then restart the helper.'); }); break;
+    case 'voicecheck': checkPCVoices(true).then(() => { renderModal(); toast(VOICE.pc ? 'Natural PC voices found.' : `No PC voices found (${VOICE.pcErr || 'not available'}). Run Install voices.bat on the PC, then restart the helper.`); }); break;
     case 'vrambump': bumpVRAM('both').then(() => renderModal()); break;   /* bumpVRAM says plainly why it failed */
     case 'voicetest': speak(`${gmOf(c || {}).name || 'The Narrator'} clears their throat. The tale begins.`); break;
     case 'compform': S.compForm = el.dataset.f; renderModal(); setTimeout(() => $('#compConcept, #cm_name')?.focus(), 40); break;
@@ -140,6 +140,10 @@ document.addEventListener('click', e => {
     case 'modalbg': if (e.target === el) closeModal(); break;
     case 'close': closeModal(); break;
     case 'gamesettings': openModal('game', S.modal === 'game' ? S.modalTab : null); break;
+    case 'mix': openModal('mix'); break;
+    case 'mixreset': { const k = el.dataset.k; if (k && S.settings.ui.charVols) delete S.settings.ui.charVols[k]; saveSettings(); mixEffUpdate(); renderModal(); break; }
+    case 'mixresetall': { const d = DEFAULT_SETTINGS.ui; for (const p of ['musicVol', 'ambVol', 'voiceVol', 'charVol', 'duck']) S.settings.ui[p] = d[p]; S.settings.ui.charVols = {}; saveSettings(); musicLevel(); ambLevel(); voiceLevel(); renderModal(); toast('The mix is back to its starting levels.'); break; }
+    case 'muteall': S.settings.ui.mute = !S.settings.ui.mute; saveSettings(); musicLevel(); ambLevel(); voiceLevel(); renderModal(); if (S.view === 'game') renderHUD(); toast(S.settings.ui.mute ? 'All sound muted.' : 'Sound back on.'); break;
     case 'gset': setPath(S.settings, el.dataset.path, JSON.parse(el.dataset.v)); saveSettings(); musicScene(cur()); musicLevel(); renderModal(); break;
     case 'musicskip': musicSkip(); break;
     case 'soundtest': { const k = el.dataset.k;
@@ -312,7 +316,12 @@ document.addEventListener('input', e => {
     if (['drive.idleSync', 'drive.autoSync'].includes(el.dataset.bind)) armIdleSync();   /* take effect straight away */
     if (el.dataset.bind === 'drive.folder') { Drive.files = {}; DriveImg.index = null; DriveImg.folder = null; DriveImg.loading = null; DriveImg.dirs = {}; DriveImg.palDirs = {}; }   /* forget ids cached from the old folder */
     if (el.dataset.bind === 'image.refWeight') { const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = Math.round(v * 100) + '%'; }
-    if (/^ui\.(music|amb|voiceVol|charVol|narr)/.test(el.dataset.bind)) { musicScene(cur()); musicLevel(); voiceLevel(); soundTestLevel(); const sv = el.closest('label')?.querySelector('.sval'); if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : pct(v); }
+    if (/^ui\.(music|amb|voiceVol|charVol|narr|duck)/.test(el.dataset.bind)) {
+      musicScene(cur()); musicLevel(); ambLevel(); voiceLevel(); soundTestLevel();
+      const sv = el.closest('label')?.querySelector('.sval');
+      if (sv) sv.textContent = el.dataset.bind === 'ui.narr' ? v + 'px' : el.dataset.bind === 'ui.duck' ? (v === 0 ? 'Off' : Math.round(v * 100) + '% quieter') : pct(v);
+      if (el.dataset.bind === 'ui.charVol' || el.dataset.bind.startsWith('ui.charVols')) mixEffUpdate();
+    }
     if (el.tagName === 'SELECT' || el.dataset.bind === 'drive.folder') { if (el.tagName === 'SELECT') renderModal(); else { const h = el.closest('label')?.nextElementSibling; if (h && h.classList.contains('hint')) { const fid = folderIdFrom(el.value); h.innerHTML = fid ? `Folder ID: <code>${esc(fid)}</code>` : '<span style="color:var(--red)">Paste a Google Drive folder link.</span>'; } } }
   } else if (el.id === 'bridgeTokenIn') { LS.set('iq.bridgeToken', el.value.trim()); }   /* stays on this device, never in the synced settings */
   else if (el.dataset.vault) { S.vaultDraft = el.value; }   /* the vault passphrase is never written to settings */
@@ -368,7 +377,7 @@ document.addEventListener('change', e => {
     const card = $('#forgePaintCard'); if (card) card.outerHTML = forgePaintHTML();
     return;
   }
-  if (el.dataset.pvoice) { const p = arr(cur()?.party).find(x => x.id === el.dataset.pvoice); if (p) { const fld = engine() === 'pc' ? 'vPC' : 'vDev'; if (el.value) p[fld] = el.value; else delete p[fld]; if (fld === 'vDev') p.ttsVoice = el.value; touch(cur()); speak(`${p.name} here. This is how I sound.`, voiceOf(cur(), p, p.name)); } return; }
+  if (el.dataset.pvoice) { const p = arr(cur()?.party).find(x => x.id === el.dataset.pvoice); if (p) { const fld = engine() === 'pc' ? 'vPC' : 'vDev'; if (el.value) p[fld] = el.value; else delete p[fld]; if (fld === 'vDev') p.ttsVoice = el.value; touch(cur()); speak(`${p.name} here. This is how I sound.`, voiceOf(cur(), p, p.name), false, p.id || p.name); } return; }
   if (el.dataset.conn) {   /* model typed or picked from the list */
     const c = conns().find(x => x.id === el.dataset.conn); if (!c) return;
     if (el.dataset.field === 'ctx') { c.ctx = Math.max(0, num(el.value)); saveSettings(); return; }

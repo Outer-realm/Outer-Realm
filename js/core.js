@@ -117,7 +117,9 @@ const ICON = {
   dots:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   scroll:'<path d="M8 3h11v15a3 3 0 0 1-3 3H7"/><path d="M5 3a2 2 0 0 0-2 2v2h5V5a2 2 0 0 0-2-2zM7 21a3 3 0 0 0 3-3V7"/><path d="M12 8h4M12 12h4"/>',
   mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
-  speaker:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
+  speaker:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  volumeOff:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  mix:'<path d="M6 4v5M6 15v5M12 4v11M12 19v1M18 4v1M18 10v10"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="17" r="2"/><circle cx="18" cy="7" r="2"/>'
 };
 const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 let toastTimer;
@@ -181,7 +183,7 @@ const DEFAULT_SETTINGS = {
     avoid:'film grain, noise, gritty texture, oversharpened, rough skin texture, low quality, compression artifacts' },
   drive:{ clientId: DEFAULT_CLIENT_ID, folder: DEFAULT_DRIVE_FOLDER, autoSync:true, idleSync:20, vault:true, vaultRemember:true },   /* minutes of quiet before an automatic sync; 0 = off. The vault holds the encrypted keys file. */
   net:  { on:true, auto:true },
-  ui:   { theme:'dark', narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, charVol:1, charVols:{}, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
+  ui:   { theme:'dark', narr:17, showChoices:true, physicalDice:false, voice:'tap', voiceName:'', voiceRate:1, voiceVol:1, charVol:1, charVols:{}, voiceEngine:'auto', voicePC:'', charVoices:true, typeMode:'say', quick:true, music:true, musicVol:0.35, musicMood:'auto', ambience:true, ambVol:0.25, duck:0.65, mixWho:'', mute:false, diceMath:true, compTurns:true, shifts:'big', bottomGap:'phone', bottomGapPx:64 },
   updatedAt: 0
 };
 
@@ -197,7 +199,15 @@ const S = {
   invokeOpen:false, invokeSel:[], ruling:false, rollResult:null, rolling:false, lu:null
 };
 const cur = () => S.campaigns[S.activeId];
-function saveSettings(touchIt = true) { if (typeof normalizeForgePreset === 'function') normalizeForgePreset(false); if (touchIt) S.settings.updatedAt = Date.now(); LS.set('iq.settings', S.settings); applyUI(); }
+function saveSettings(touchIt = true) {
+  if (typeof normalizeForgePreset === 'function') normalizeForgePreset(false);
+  /* a fader left at 100% needs no entry: 100% is already the default, so keeping it only piles up stale keys */
+  const cv = S.settings.ui && S.settings.ui.charVols;
+  if (cv) for (const [k, v] of Object.entries(cv)) if (!k || Number(v) === 1) delete cv[k];
+  if (touchIt) S.settings.updatedAt = Date.now(); LS.set('iq.settings', S.settings); applyUI();
+}
+/* one switch for everything that comes out of the speakers; the faders keep their own levels */
+const soundMuted = () => !!S.settings.ui.mute;
 function saveCampaigns() { LS.set('iq.campaigns', S.campaigns); LS.set('iq.deleted', S.deleted); }
 function touch(c) { if (c.players && c.mode === 'mp') c.players[c.activeP || 0] = c.character; c.updatedAt = Date.now(); saveCampaigns(); }
 /* light or dark: the whole skin swaps on this one attribute (css/ui.css holds both palettes) */

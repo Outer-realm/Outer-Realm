@@ -350,7 +350,7 @@ function palBuildAction(act, el) {
     case 'palboutadd': if (D) { D.outfits = [...arr(D.outfits), { id: uid(), name: '', desc: '' }]; const y = scrollY; renderPalEditor(); scrollTo(0, y); } return true;
     case 'palboutdel': if (D) { const o = arr(D.outfits)[num(el.dataset.i)]; D.outfits = arr(D.outfits).filter(x => x !== o); if (D.outfit === o?.id) D.outfit = ''; const y = scrollY; renderPalEditor(); scrollTo(0, y); } return true;
     case 'palbwear': if (D) D.outfit = el.dataset.id || ''; return true;
-    case 'palbvoicetest': if (D) speak(`${D.name || 'Hi'} here. This is how I sound.`, voiceOf(palCtx(D), D, D.name)); return true;
+    case 'palbvoicetest': if (D) speak(`${D.name || 'Hi'} here. This is how I sound.`, voiceOf(palCtx(D), D, D.name), false, D.id || D.name || true); return true;
     case 'palai': palAIBuild(); return true;
     case 'palcopy': palCopy(el.dataset.k); return true;
     case 'palfill': palFillFromPaste(true); return true;
@@ -411,7 +411,7 @@ document.addEventListener('change', e => {
     if (['age', 'sex', 'face', 'body', 'backstory', 'tagline', 'goal', 'stage', 'adult', 'protected', 'personality', 'scenario', 'userRole', 'notes', 'name'].includes(el.dataset.pd)) { palRules(S.palDraft); const y = scrollY; renderPalEditor(); scrollTo(0, y); }
   } else if (el.dataset.pdvoice && S.palDraft) {
     const D = S.palDraft; const fld = engine() === 'pc' ? 'vPC' : 'vDev'; if (el.value) D[fld] = el.value; else delete D[fld]; if (fld === 'vDev') D.ttsVoice = el.value;
-    speak(`${D.name || 'Hi'} here. This is how I sound.`, voiceOf(palCtx(D), D, D.name));
+    speak(`${D.name || 'Hi'} here. This is how I sound.`, voiceOf(palCtx(D), D, D.name), false, D.id || D.name || true);
   }
 });
 

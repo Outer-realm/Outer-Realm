@@ -34,9 +34,11 @@ const MUSIC_HEAD = 0.7;
    under the music at all. Lift it to a usable range and cap it so the top of the slider cannot roar. */
 const AMB_BOOST = 3;
 const musicBase = () => volCurve(S.settings.ui.musicVol ?? 0.35) * MUSIC_HEAD;
-const musicVol = () => musicBase() * (MUSIC.duck ? 0.35 : 1);
+/* how far voices push the bed down: one setting, with the ambience moving about half as far */
+const duckAmt = () => clamp(Number(S.settings.ui.duck ?? 0.65), 0, 1);
+const musicVol = () => (soundMuted() ? 0 : musicBase() * (MUSIC.duck ? 1 - duckAmt() : 1));
 const ambBase = () => Math.min(1, volCurve(S.settings.ui.ambVol ?? 0.25) * AMB_BOOST);
-const ambVol = () => ambBase() * (MUSIC.duck ? 0.5 : 1);
+const ambVol = () => (soundMuted() ? 0 : ambBase() * (MUSIC.duck ? 1 - duckAmt() * 0.75 : 1));
 const musicOn = () => S.settings.ui.music !== false;
 
 /* pick the mood for the current scene */
@@ -68,6 +70,113 @@ function musicPlayers() {
   if (!MUSIC.a) for (const k of ['a', 'b']) { const el = new Audio(); el.preload = 'auto'; el.loop = false; el.volume = 0; el.onended = () => { if (el === MUSIC.front) playMusic(MUSIC.mood, true); }; MUSIC[k] = el; }
   return [MUSIC.a, MUSIC.b];
 }
+/* ---------- the music bus ----------
+   Two albums, mastered differently: one Music fader used to mean a different loudness on every track.
+   Each player runs through a trim gain levelled against the tracks measured so far, then a compressor
+   that keeps peaks under a ceiling.
+
+   The bus is strictly optional. createMediaElementSource cannot be undone, and a tapped <audio> is only
+   ever heard through its context, so an element is tapped only on a context we have just seen running.
+   A context that will not start or resume, a browser without Web Audio, or any exception while building
+   the graph leaves the players untouched, and a tap that goes bad is swapped for a plain player: music
+   may lose its trim, but it can never be left silent by the graph. */
+const MBUS = { ctx: null, nodes: new WeakMap(), tapped: new WeakSet(), plain: new WeakSet(), failed: false, busy: new WeakSet() };
+const trackRms = () => { try { return LS.get('iq.trackRms', {}) || {}; } catch { return {}; } };
+function trackTrimFor(id) {
+  const all = trackRms(); const mine = Number(all[id]);
+  const list = Object.values(all).map(Number).filter(v => Number.isFinite(v) && v > 0);
+  if (!id || !Number.isFinite(mine) || mine <= 0 || !list.length) return 1;
+  const ref = list.reduce((a, b) => a + b, 0) / list.length;
+  /* about 3 dB either way: this evens the tracks out, it does not re-master the game */
+  return +clamp(ref / mine, 0.7, 1.4).toFixed(3);
+}
+function musicBus() {
+  if (MBUS.failed) return null;
+  try {
+    if (!MBUS.ctx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { MBUS.failed = true; return null; }
+      MBUS.ctx = new Ctx();
+    }
+    if (MBUS.ctx.state !== 'running') {
+      /* resume() settles later, and a blocked autoplay policy makes it reject: neither may be waited on */
+      try { const p = MBUS.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch {}
+    }
+    return MBUS.ctx.state === 'running' ? MBUS.ctx : null;
+  } catch { MBUS.failed = true; return null; }
+}
+function busFor(el) {
+  if (!el || MBUS.failed || MBUS.plain.has(el)) return null;
+  const had = MBUS.nodes.get(el); if (had) return had;
+  const ctx = musicBus(); if (!ctx) return null;
+  let src = null;
+  try {
+    src = ctx.createMediaElementSource(el);
+    MBUS.tapped.add(el);   /* from here the element can only be heard through this context */
+    const gain = ctx.createGain(), limit = ctx.createDynamicsCompressor(), meter = ctx.createAnalyser();
+    meter.fftSize = 2048;
+    limit.threshold.value = -4; limit.knee.value = 6; limit.ratio.value = 12; limit.attack.value = 0.004; limit.release.value = 0.25;
+    src.connect(meter); src.connect(gain); gain.connect(limit); limit.connect(ctx.destination);
+    const node = { gain, meter };
+    MBUS.nodes.set(el, node);
+    if (el.dataset.track) gain.gain.value = trackTrimFor(el.dataset.track);
+    return node;
+  } catch {
+    /* the tap cannot be undone, so rather than leave a bound-but-silent element, bypass the trim
+       and the limiter and let the source reach the speakers directly */
+    MBUS.plain.add(el);
+    if (src) { try { src.disconnect(); } catch {} try { src.connect(ctx.destination); } catch {} }
+    return null;
+  }
+}
+function busAll() {
+  try { if (MBUS.ctx && MBUS.ctx.state === 'running') for (const el of [MUSIC.a, MUSIC.b]) if (el) busFor(el); } catch {}
+}
+/* a tapped player has no way back to plain playback, so when the context is unusable the players are
+   replaced with fresh untapped ones: the track restarts, but the next play is never silent */
+function busUntap() {
+  let lost = false;
+  for (const k of ['a', 'b']) {
+    const el = MUSIC[k];
+    if (!el || !MBUS.tapped.has(el)) continue;
+    try { el.pause(); } catch {}
+    MUSIC[k] = null; lost = true;
+  }
+  if (lost) { MUSIC.front = null; MBUS.tapped = new WeakSet(); MBUS.nodes = new WeakMap(); MBUS.plain = new WeakSet(); }
+  return lost;
+}
+function applyTrackTrim(el) {
+  const node = el && MBUS.nodes.get(el); if (!node || !MBUS.ctx) return;
+  const want = trackTrimFor(el.dataset.track || '');
+  try { node.gain.gain.setTargetAtTime(want, MBUS.ctx.currentTime, 1.2); } catch {}
+}
+/* listen to the first ten seconds of a track once, so its trim can be set against the others */
+function measureTrack(el) {
+  const node = el && MBUS.nodes.get(el); const id = el && el.dataset.track;
+  if (!node || !id || MBUS.busy.has(el)) return;
+  if (Number(trackRms()[id]) > 0) return;
+  MBUS.busy.add(el);
+  const buf = new Float32Array(node.meter.fftSize), samples = []; let n = 0;
+  const stop = () => { clearInterval(tick); MBUS.busy.delete(el); };
+  const tick = setInterval(() => {
+    if (el.paused || el.dataset.track !== id) return stop();
+    if (MUSIC.duck || el.volume < 0.02) return;   /* a duck or a fade would read as a quiet track */
+    try { node.meter.getFloatTimeDomainData(buf); } catch { return stop(); }
+    let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    /* the meter sits after the element's own volume, so divide it back out:
+       a track sampled at 40% must compare with one sampled at 80% */
+    const rms = Math.sqrt(sum / buf.length) / el.volume;
+    if (rms > 1e-4) samples.push(rms);
+    if (++n < 25) return;
+    stop();
+    if (!samples.length) return;
+    samples.sort((a, b) => a - b);
+    const mine = samples[Math.floor(samples.length / 2)];
+    const all = trackRms(); all[id] = +mine.toFixed(5);
+    try { LS.set('iq.trackRms', all); } catch {}
+    for (const p of [MUSIC.a, MUSIC.b]) if (p) applyTrackTrim(p);
+  }, 400);
+}
 function fadeTo(el, target, ms, then) {
   const start = el.volume, t0 = performance.now();
   const step = now => { const k = Math.min(1, (now - t0) / ms); try { el.volume = clamp(start + (target - start) * k, 0, 1); } catch {} if (k < 1) el._raf = requestAnimationFrame(step); else then?.(); };
@@ -75,11 +184,17 @@ function fadeTo(el, target, ms, then) {
 }
 function playMusic(mood, force = false) {
   if (!musicOn() || !MUSIC.unlocked || !mood) return;
+  /* the graph is an extra, never a prerequisite: if the context is not usable, tapped players are
+     already silent, so they are swapped for plain ones before anything decides to keep the old track */
+  try { if (!musicBus()) busUntap(); } catch { busUntap(); }
   if (mood === MUSIC.mood && !force && MUSIC.front && !MUSIC.front.paused) return;
   const [a, b] = musicPlayers(); const old = MUSIC.front; const nu = old === a ? b : a;
   MUSIC.mood = mood; MUSIC.track = nextTrack(mood);
+  nu.dataset.track = MUSIC.track;
+  busFor(nu);   /* wakes the bus; the tap that started the game is the gesture that allows it */
   nu.src = `music/${MUSIC.track}.mp3`; nu.volume = 0;
-  nu.play().then(() => fadeTo(nu, musicVol(), 2500)).catch(() => {});
+  applyTrackTrim(nu);
+  nu.play().then(() => { fadeTo(nu, musicVol(), 2500); try { measureTrack(nu); } catch {} }).catch(() => {});
   MUSIC.front = nu;
   if (old && !old.paused) fadeTo(old, 0, 2500, () => { try { old.pause(); } catch {} });
   renderMusicNow();
@@ -93,6 +208,7 @@ function musicLevel() { if (MUSIC.mood && MUSIC.front && !MUSIC.front.paused) fa
 function musicDuck(on) { if (MUSIC.duck === !!on) return; MUSIC.duck = !!on; musicLevel(); soundTestLevel(); }   /* a running preview dips too, so the mix test shows the real balance */
 function unlockMusic() {
   if (MUSIC.unlocked) return; MUSIC.unlocked = true;
+  musicBus();   /* first tap: start the context here, while a gesture is still attached */
   musicPlayers().forEach(el => { try { el.src = SILENT; el.play().then(() => el.pause()).catch(() => {}); } catch {} });
   setTimeout(() => musicScene(cur() && S.view === 'game' ? cur() : null), 50);
 }
@@ -110,6 +226,7 @@ function musicSkip() { if (MUSIC.mood) playMusic(MUSIC.mood, true); }
    preview runs changes it live, so the numbers finally mean something. */
 const TEST = { music: null, amb: null, ambKind: '', tMusic: null, tAmb: null, spoke: false, active: false };
 const AMB_ORDER = ['rain', 'wind', 'sea', 'fire', 'night'];
+const muteNote = () => (soundMuted() ? ' All sound is muted.' : '');
 function soundTestNote(text) {
   document.querySelectorAll('#soundTestNow').forEach(el => { el.textContent = text || ''; el.style.display = text ? '' : 'none'; });
 }
@@ -139,7 +256,9 @@ function soundTestMusic(sec = 14) {
   el.volume = 0;
   el.play().then(() => fadeTo(el, musicVol(), 350)).catch(() => toast('The browser blocked the sound. Tap the page once, then try again.', 4000));
   TEST.tMusic = setTimeout(() => { stopTestMusic(); if (!TEST.amb) soundTestNote(''); }, Math.max(2, sec) * 1000);
-  soundTestNote(musicBase() > 0 ? 'Music is playing. Drag the slider to hear the change.' : 'The music slider is at 0%, so this is silence. Drag it up.');
+  soundTestNote(soundMuted() ? 'The mix is muted, so this is silence. Unmute all sound to hear it.'
+    : musicBase() > 0 ? 'Music is playing. Drag the slider to hear the change.'
+    : 'The music slider is at 0%, so this is silence. Drag it up.');
 }
 function ambTest(sec = 14) {
   stopTestAmb();
@@ -149,7 +268,8 @@ function ambTest(sec = 14) {
   const nodes = ambBuild(kind); TEST.amb = nodes; TEST.ambKind = kind;
   try { nodes.out.gain.setTargetAtTime(ambVol(), AMB.ctx.currentTime, 0.3); } catch {}
   TEST.tAmb = setTimeout(() => { stopTestAmb(); if (!TEST.tMusic) soundTestNote(''); }, Math.max(2, sec) * 1000);
-  soundTestNote(`${AMB_LABEL[kind] || kind} is playing. Drag the slider to hear the change.`);
+  soundTestNote(soundMuted() ? 'The mix is muted, so this is silence. Unmute all sound to hear it.'
+    : `${AMB_LABEL[kind] || kind} is playing. Drag the slider to hear the change.`);
 }
 /* called while a level slider moves, so a running preview follows it immediately */
 function soundTestLevel() {
@@ -162,30 +282,39 @@ function charTestVoice() {
   const pool = engine() === 'pc' ? ['am_michael', 'af_nova', 'bm_george', 'af_bella'] : ttsVoices().filter(v => /^en/i.test(v.lang)).map(v => v.name);
   return pool.find(v => v !== narr) || narr;
 }
+/* anyone a fader can belong to: you, the party, or a named person in the story */
+function findVoice(id) {
+  const c = cur(); if (!c || !id) return null;
+  const hit = x => x && (x.id === id || charKey(x) === id);
+  return (c.character && hit(c.character) ? c.character : null) || arr(c.party).find(hit) || arr(c.codex).find(hit) || null;
+}
 /* the two voice faders on their own: one line from the narrator, one from a character.
    At 0% the line plays as silence, so the note says so instead of leaving the test looking broken. */
 function soundTestNarrator() {
-  soundTestNote(voiceVol() > 0 ? 'The narrator, at the level you set for narration.' : 'The narrator slider is at 0%, so this is silence. Drag it up.');
+  const off = S.settings.ui.voice === 'off' ? ' Narration is off for play; this is only the test.' : '';
+  soundTestNote((voiceVol() > 0 ? 'The narrator, at the level you set for narration.' : 'The narrator slider is at 0%, so this is silence. Drag it up.') + off + voiceTestSuffix() + muteNote());
   speak('The rain drums on the tavern roof, and the door swings open.');
 }
-/* with a party member's id, that one reads at their own level in their own voice; alone it is any character */
+/* with an id, that one reads at their own level in their own voice; alone it is any character */
 function soundTestChar(id) {
-  const c = cur(); const p = id && c ? arr(c.party).find(x => x.id === id) : null;
+  const c = cur(); const p = id && c ? findVoice(id) : null;
   if (!p) {
-    soundTestNote(charVol() > 0 ? 'A character, at the level you set for characters.' : 'The Characters slider is at 0%, so this is silence. Drag it up.');
+    soundTestNote((charVol() > 0 ? 'A character, at the level you set for characters.' : 'The Characters slider is at 0%, so this is silence. Drag it up.') + voiceTestSuffix() + muteNote());
     speak('You took your time. Sit down before the ale freezes.', charTestVoice(), false, true); return;
   }
   /* a member carries their own fader under the Characters one, so either of the two can be the silence */
-  soundTestNote(charVol() > 0 ? (charVolOf(charKey(p.id)) > 0 ? `${p.name}, at the level you set for them.` : `${p.name}'s fader is at 0%, so this is silence. Drag it up.`)
-    : 'The Characters slider is at 0%, so this is silence. Drag it up.');
-  speak(`${p.name} here. This is how loud I sound.`, voiceOf(c, p, p.name) || charTestVoice(), false, p.id);
+  const own = charVolOf(charKey(p.id || p.name));
+  soundTestNote((charVol() > 0 ? (own > 0 ? `${p.name}, at the level you set for them.` : `${p.name}'s fader is at 0%, so this is silence. Drag it up.`)
+    : 'The Characters slider is at 0%, so this is silence. Drag it up.') + voiceTestSuffix() + muteNote());
+  speak(`${p.name} here. This is how loud I sound.`, voiceOf(c, p, p.name) || charTestVoice(), false, p.id || p.name);
 }
 /* a tiny scene rather than one flat sentence: narration, a character with their own voice, narration again */
 function soundTestScene() {
   const narr = narratorVoice(), other = charTestVoice(), c = cur();
-  const p = arr(c && c.party).find(x => x && x.name);   /* a real party member, so their own fader is heard in the mix */
+  const pick = S.settings.ui.mixWho;
+  const p = (pick && arr(c && c.party).find(x => x && x.id === pick)) || arr(c && c.party).find(x => x && x.name);   /* a real party member, so their own fader is heard in the mix */
   [['Rain drums on the tavern roof. The door swings open, and cold air rolls across the floor.', narr, false],
-   ['You took your time. Sit down before the ale freezes.', p ? voiceOf(c, p, p.name) || other : other, p ? p.id : true],
+   ['You took your time. Sit down before the ale freezes.', p ? voiceOf(c, p, p.name) || other : other, p ? (p.id || p.name) : true],
    ['She slides a chipped tankard across the table, and waits.', narr, false]]
     .forEach(([text, voice, char], i) => speak(text, voice, i > 0, char));
 }
@@ -194,7 +323,7 @@ function soundTestMix() {
   soundTestStop(); TEST.active = true;
   soundTestMusic(16);
   ambTest(14);
-  soundTestNote('Playing a short scene: music, ambience, a narrator and a character. Drag any fader to rebalance them.');
+  soundTestNote('Playing a short scene: music, ambience, a narrator and a character. Drag any fader to rebalance them.' + voiceTestSuffix() + muteNote());
   if (typeof TTS !== 'undefined' && (TTS || VOICE.pc)) setTimeout(() => { if (!TEST.active) return; TEST.spoke = true; soundTestScene(); }, 2200);
 }
 function renderMusicNow() { const n = document.getElementById('musicNow'); if (n) n.innerHTML = musicNowHTML(); }
@@ -247,10 +376,13 @@ function ambNormalize(node) {
 function ambBuild(kind) {
   const ctx = AMB.ctx; const out = ctx.createGain(); out.gain.value = 0;
   const bus = ctx.createGain(), trim = ctx.createGain(), meter = ctx.createAnalyser(), weight = ctx.createBiquadFilter();
+  /* a ceiling after the fader, so several sounds at the top cannot clip the output */
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 8; limiter.attack.value = 0.004; limiter.release.value = 0.2;
   meter.fftSize = 2048;
   /* heard loudness, not raw RMS: low rumbles (fire, night) need more gain than hissy rain to sound equal */
   weight.type = 'lowshelf'; weight.frequency.value = 600; weight.gain.value = -12;
-  bus.connect(out); bus.connect(weight); weight.connect(meter); out.connect(trim); trim.connect(ctx.destination);
+  bus.connect(out); bus.connect(weight); weight.connect(meter); out.connect(trim); trim.connect(limiter); limiter.connect(ctx.destination);
   const src = ctx.createBufferSource(); src.buffer = noiseBuffer(ctx, kind !== 'rain'); src.loop = true;
   const f = ctx.createBiquadFilter(); const lfo = ctx.createOscillator(); const lfoG = ctx.createGain(); const stops = [src, lfo];
   if (kind === 'rain')  { f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.4; lfo.frequency.value = 0.07; lfoG.gain.value = 250; lfoG.connect(f.frequency); }
@@ -265,7 +397,7 @@ function ambBuild(kind) {
   const node = { out, trim, meter, kind, stop: () => {
     clearInterval(timer); clearInterval(node._norm);
     stops.forEach(n => { try { n.stop(); } catch {} });
-    setTimeout(() => [out, bus, trim, meter, weight].forEach(n => { try { n.disconnect(); } catch {} }), 50);
+    setTimeout(() => [out, bus, trim, meter, weight, limiter].forEach(n => { try { n.disconnect(); } catch {} }), 50);
   } };
   ambNormalize(node);
   return node;

@@ -4,11 +4,74 @@ const seg = (path, opts) => {   /* a row of buttons; opts: [[value, label, small
   const curV = getPath(S.settings, path);
   return `<div class="gseg">${opts.map(([v, l, sub]) => `<button class="segbtn ${curV === v ? 'on' : ''}" data-act="gset" data-path="${path}" data-v='${esc(JSON.stringify(v))}'><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
 };
-const slider = (path, label, min, max, step, show, dflt) => { const raw = getPath(S.settings, path); const v = Number(raw == null && dflt != null ? dflt : raw); return `<label class="f"><span>${label} <i class="sval">${show(v)}</i></span><input type="range" min="${min}" max="${max}" step="${step}" data-bind="${path}" value="${v}" style="width:100%;accent-color:var(--gold)"></label>`; };
+const slider = (path, label, min, max, step, show, dflt, after) => { const raw = getPath(S.settings, path); const v = Number(raw == null && dflt != null ? dflt : raw); return `<label class="f"><span>${label} <i class="sval">${show(v)}</i>${after || ''}</span><input type="range" min="${min}" max="${max}" step="${step}" data-bind="${path}" value="${v}" style="width:100%;accent-color:var(--gold)"></label>`; };
 const pct = v => Math.round(v * 100) + '%';
 /* a volume slider with a Test button: music and ambience only otherwise play during a game, so the level
    could never be heard while it was being set. The preview follows the slider as it moves. */
-const volRow = (path, label, kind, btn = 'Test', dflt) => `<div class="volrow">${slider(path, label, 0, 1, 0.01, pct, dflt)}<button class="btn sm ghost voltest" data-act="soundtest" data-k="${kind}">${icon('speaker')} ${btn}</button></div>`;
+/* eff adds the level a voice really plays at (the Characters fader times its own) and a way back to 100% */
+const volRow = (path, label, kind, btn = 'Test', dflt, eff) => `<div class="volrow"${eff ? ` data-char="${eff.key}"` : ''}>${slider(path, label, 0, 1, 0.01, pct, dflt, eff ? ` <i class="seff">· ${eff.text}</i>` : '')}${eff ? `<button class="link mixreset" data-act="mixreset" data-k="${eff.key}" aria-label="Reset ${esc(eff.name)} to 100%" title="Back to 100%">↺</button>` : ''}<button class="btn sm ghost voltest" data-act="soundtest" data-k="${kind}">${icon('speaker')} ${btn}</button></div>`;
+
+/* everyone who can end up speaking in this story: you, the party, then the other named people.
+   Their lines already ride the Characters fader, so each one only needs a row of its own. */
+function mixCast(c) {
+  const main = [], others = [], seen = new Set();
+  const add = (ent, label, into) => { if (!ent || !ent.name) return; const k = charKey(ent.id || ent.name); if (!k || seen.has(k)) return; seen.add(k); into.push({ key: k, id: ent.id || '', name: ent.name, label }); };
+  if (c) { add(c.character, c.character && c.character.name ? `You (${c.character.name})` : '', main); arr(c.party).forEach(x => add(x, x.name, main)); }
+  for (const e of arr(c && c.codex).filter(x => x && x.name && x.kind === 'person')) add(e, e.name, others);
+  return { main, others };
+}
+const mixEff = p => ({ key: p.key, name: p.name, text: soundMuted() ? 'muted' : pct(charVol() * charVolOf(p.key)) + ' now' });
+const mixRowHTML = p => volRow(`ui.charVols.${p.key}`, esc(p.label), 'char:' + (p.id || p.name), 'Test', 1, mixEff(p));
+function mixPeopleHTML(c) {
+  const { main, others } = mixCast(c);
+  if (!main.length) return '';
+  return `<div class="charmix">
+    ${main.map(mixRowHTML).join('\n    ')}
+  </div>
+  ${others.length ? `<details class="charmix mixmore"><summary>${others.length} other ${others.length === 1 ? 'person' : 'people'} who speak</summary>${others.map(mixRowHTML).join('\n')}</details>` : ''}
+  <p class="hint" style="margin-top:0">One fader per voice. Each trims that person alone; the <b>Characters</b> fader still moves them all together. “now” is the level they really play at.</p>`;
+}
+function mixDuckHTML() {
+  return `${slider('ui.duck', 'Ducking while voices speak', 0, 1, 0.01, v => Number(v) === 0 ? 'Off' : Math.round(v * 100) + '% quieter')}
+    <p class="hint">While the narrator or a character speaks, the music drops by this much; the ambience dips about half as far. Off keeps a flat bed under the voices.</p>`;
+}
+function mixSceneHTML(c) {
+  const list = arr(c && c.party).filter(p => p && p.name && p.id);
+  if (list.length < 2) return '';
+  return `<label class="f"><span>Play the mix with</span><select data-bind="ui.mixWho"><option value="" ${S.settings.ui.mixWho ? '' : 'selected'}>First in the party</option>${list.map(p => `<option value="${esc(p.id)}" ${S.settings.ui.mixWho === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+}
+function mixButtonsHTML() {
+  return `<div class="mixbtns">
+    <button class="btn" data-act="soundtest" data-k="mix">${icon('speaker')} Play the mix</button>
+    <button class="btn sm ghost" data-act="soundtest" data-k="stop">Stop</button>
+    <button class="btn sm ghost" data-act="mixresetall">Reset the mix</button>
+    <button class="btn sm ghost" data-act="muteall">${icon(soundMuted() ? 'volumeOff' : 'speaker')} ${soundMuted() ? 'Unmute all sound' : 'Mute all sound'}</button>
+  </div>
+  <p class="hint" id="soundTestNow" style="display:none;color:var(--ink)"></p>`;
+}
+function mixBoardHTML() {
+  const c = cur();
+  return `${volRow('ui.musicVol', 'Music', 'music')}
+    ${volRow('ui.ambVol', 'Ambience', 'amb')}
+    ${volRow('ui.voiceVol', 'Narrator', 'narr')}
+    ${volRow('ui.charVol', 'Characters', 'chars')}
+    ${mixPeopleHTML(c)}
+    ${mixSceneHTML(c)}
+    ${mixDuckHTML()}
+    ${mixButtonsHTML()}`;
+}
+/* the same board, reachable from inside a game */
+function mixModalHTML() {
+  return `<p class="hint" style="margin-top:0">The same faders as Game Settings → Sound, here so a voice can be fixed without leaving the scene.${soundMuted() ? ' <b>All sound is muted.</b>' : ''}</p>
+    ${mixBoardHTML()}`;
+}
+/* the "now" numbers follow the Characters fader as it moves */
+function mixEffUpdate() {
+  document.querySelectorAll('.volrow[data-char]').forEach(r => {
+    const el = r.querySelector('.seff'); if (!el) return;
+    el.textContent = '· ' + (soundMuted() ? 'muted' : pct(charVol() * charVolOf(r.dataset.char)) + ' now');
+  });
+}
 
 function gameSettingsHTML() {
   const c = cur(); const tabsList = [['dice', '🎲 Dice'], ['sound', '🔊 Sound'], ['flow', '📖 Game flow']];
@@ -26,7 +89,6 @@ function gameSettingsHTML() {
       ${seg('ui.diceMath', [[true, 'Show the math', 'Die + bonuses = total vs DC'], [false, 'Just the result', 'Total and success or failure']])}
       <p class="hint">How rolls work: d20 + your stat bonus + any trait bonuses. Meet or beat the DC to succeed. A natural 20 is a critical success, a natural 1 a critical failure. In a fight, successes build Momentum (spend it for +3 or a reroll).</p>`;
   } else if (tab === 'sound') {
-    const partyMix = arr(c && c.party).filter(p => p && p.name && p.id);
     body = `<div class="sect" style="font-size:18px;margin-top:0">Background music</div>
       ${seg('ui.music', [[true, 'On', 'Changes with the scene'], [false, 'Off', '']])}
       ${ui.music !== false ? `<label class="f"><span>What plays</span><select data-bind="ui.musicMood"><option value="auto" ${(ui.musicMood || 'auto') === 'auto' ? 'selected' : ''}>Automatic: follows the scene (calm, town, battle, dread…)</option>${MOOD_KEYS.map(k => `<option value="${k}" ${ui.musicMood === k ? 'selected' : ''}>Always: ${esc(MOODS[k].label)}</option>`).join('')}</select></label>
@@ -38,18 +100,8 @@ function gameSettingsHTML() {
       <div class="sect" style="font-size:18px">Voices</div>
       ${voiceSettingsHTML()}
       <div class="sect" style="font-size:18px">The mix</div>
-      <p class="hint">Four faders, one for each sound in a scene: the <b>music</b>, the <b>ambience</b>, the <b>narrator</b> reading, and the <b>characters</b> speaking. Test plays one on its own; Play the mix runs a short scene with all four, and the music dips while voices speak.</p>
-      ${volRow('ui.musicVol', 'Music', 'music')}
-      ${volRow('ui.ambVol', 'Ambience', 'amb')}
-      ${volRow('ui.voiceVol', 'Narrator', 'narr')}
-      ${volRow('ui.charVol', 'Characters', 'chars')}
-      ${partyMix.length ? `<div class="charmix">
-        ${partyMix.map(p => volRow(`ui.charVols.${charKey(p)}`, esc(p.name), 'char:' + p.id, 'Test', 1)).join('\n        ')}
-      </div>
-      <p class="hint" style="margin-top:0">One fader per party member. Each one trims that character on its own; the Characters fader above still moves them all together.</p>` : ''}
-      <button class="btn" data-act="soundtest" data-k="mix">${icon('speaker')} Play the mix</button>
-      <button class="btn sm ghost" data-act="soundtest" data-k="stop">Stop</button>
-      <p class="hint" id="soundTestNow" style="display:none;color:var(--ink)"></p>
+      <p class="hint">Four faders, one for each sound in a scene: the <b>music</b>, the <b>ambience</b>, the <b>narrator</b> reading, and the <b>characters</b> speaking. Everything here is live: drag a fader while a test plays and you hear the change.</p>
+      ${mixBoardHTML()}
       <div class="sect" style="font-size:18px">Music credits</div>
       <p class="hint">Free music under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> license. ${MUSIC_CREDITS.map(m => `Music by <b>${esc(m.who)}</b> (<a href="${m.url}" target="_blank" rel="noopener">${esc(m.url.replace('https://', ''))}</a>)`).join('; ')}. Tracks were re-encoded to load faster; nothing else was changed.</p>`;
   } else if (tab === 'flow') {

@@ -31,7 +31,7 @@ const charKey = x => String(typeof x === 'string' ? x : (x && (x.id || x.name)) 
 const charVolOf = key => { if (!key) return 1; const v = Number((S.settings.ui.charVols || {})[key]); return Number.isFinite(v) ? clamp(v, 0, 1) : 1; };
 /* a line rides the fader for what it is: narration the narrator one, a character line the Characters one,
    trimmed further by that character's own fader. Thoughts are softer. */
-const lineVol = it => clamp((it && it.char ? charVol() * charVolOf(it.ckey) : voiceVol()) * (it && it.think ? 0.8 : 1), 0, 1);
+const lineVol = it => soundMuted() ? 0 : clamp((it && it.char ? charVol() * charVolOf(it.ckey) : voiceVol()) * (it && it.think ? 0.8 : 1), 0, 1);
 function voiceLevel() { try { if (VOICE.audio) VOICE.audio.volume = lineVol(VOICE.now); } catch {} }
 /* PC voices only when the helper actually has them: "My PC" pinned on a helper without TTS used to ask for
    voices that could not be made, so every pick fell back to the device default and nothing ever changed. */
@@ -39,8 +39,12 @@ const engine = () => (S.settings.ui.voiceEngine === 'device' ? 'device' : VOICE.
 async function checkPCVoices(force) {
   if (!force && VOICE.checkedAt && Date.now() - VOICE.checkedAt < 60000) return VOICE.pc;
   VOICE.checkedAt = Date.now();
-  try { const r = await fetch(forgeUrl() + '/iq/health', { signal: AbortSignal.timeout?.(4000) }); VOICE.pc = r.ok && !!(await r.json()).tts; }
-  catch { VOICE.pc = false; }
+  try {
+    const r = await fetch(forgeUrl() + '/iq/health', { signal: AbortSignal.timeout?.(4000) });
+    VOICE.pc = r.ok && !!(await r.json()).tts;
+    VOICE.pcErr = VOICE.pc ? '' : (r.ok ? 'the helper has no voices installed' : 'the helper answered ' + r.status);
+  }
+  catch { VOICE.pc = false; VOICE.pcErr = 'the picture helper is not reachable'; }
   return VOICE.pc;
 }
 setTimeout(() => checkPCVoices(), 2500);
@@ -250,7 +254,7 @@ async function runVoice() {
         const mine = pcClip(it); mine.catch(() => {});
         const next = VOICE.items[0]; if (next?.eng === 'pc') pcClip(next).catch(() => {});   /* make the next line while this one plays */
         let url = null;
-        try { url = await mine; } catch (e) { console.warn('PC voice failed, using the device voice', e); VOICE.pc = false; }
+        try { url = await mine; } catch (e) { console.warn('PC voice failed, using the device voice', e); VOICE.pc = false; VOICE.pcErr = e.message || 'the voice service failed'; }
         if (gen !== VOICE.gen) break;
         if (url) await playUrl(url, gen, it); else await sayDevice({ ...it, voice: pcFallbackVoice(it.voice) }, gen);
       } else await sayDevice(it, gen);
@@ -275,6 +279,15 @@ function speak(text, voiceName, append = false, char = false) {   /* plain text 
   VOICE.items.push({ text: cleanSpeech(text), voice: voiceName || narratorVoice(), eng: engine(), char: !!char, ckey: typeof char === 'string' ? charKey(char) : '' }); if (!VOICE.playing) runVoice();
 }
 function autoSpeak(m, c) { if (S.settings.ui.voice === 'auto' && m) speakMessage(c, m, true); }
+/* what the Sound tab says the tests and the story will actually use, and why it differs */
+function voiceStatusHTML() {
+  if (S.settings.ui.voice === 'off') return 'Narration is <b>off</b>, so the story is not read during play. The Test buttons still speak.';
+  if (engine() === 'pc') return '✓ <b>Natural PC voices found.</b> Tests and stories use them.';
+  if ((S.settings.ui.voiceEngine || 'auto') === 'pc' && !VOICE.pc) return `<b>Your PC voices are unavailable${VOICE.pcErr ? ' (' + esc(VOICE.pcErr) + ')' : ''}</b>, so tests and stories use this device's voice. On the PC, run <b>Install voices.bat</b> (in the picture helper's folder) and restart the helper.`;
+  return "Tests and stories use this device's built-in voices.";
+}
+/* said after a test line that had to fall back, so the voice it used is never a mystery */
+const voiceTestSuffix = () => ((S.settings.ui.voiceEngine || 'auto') === 'pc' && !VOICE.pc ? " Your PC voices are unavailable, so this is the device's voice." : '');
 function voicePickerHTML(attr, current, gender) {
   if (engine() === 'pc') {
     const opt = (id, label) => `<option value="${id}" ${current === id ? 'selected' : ''}>${esc(label)}</option>`;

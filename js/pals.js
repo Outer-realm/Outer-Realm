@@ -1309,7 +1309,8 @@ function palSpeakMsg(ch, m, append = false) {
   const clean = String(m.text || '').replace(/\[voice\]|\*[^*]+\*/gi, '').trim();
   if (!clean) return;
   if (!append && voiceBusy()) { stopVoice(); return; }
-  speak(clean, typeof voiceOf === 'function' ? voiceOf(palCtx(p, ch), p, p?.name) : undefined, append);
+  /* companion lines ride the Characters fader like everyone else, and their own row trims them */
+  speak(clean, typeof voiceOf === 'function' ? voiceOf(palCtx(p, ch), p, p?.name) : undefined, append, p ? (p.id || p.name) : false);
 }
 /* ✋ Action / 💬 Say / (( )) buttons: wrap the selection, or drop in the marks with the cursor between them */
 function palFmt(k) {

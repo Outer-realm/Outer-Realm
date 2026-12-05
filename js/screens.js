@@ -160,6 +160,7 @@ function renderGame() {
       ${c.phase === 'session0' ? '' : `<button class="hbtn" data-act="panel" aria-label="Story panel">${icon('panel')}<span>${isCompanion(c) ? 'Story' : 'Panel'}</span></button>
       <button class="hbtn" data-act="party" aria-label="${isCompanion(c) ? 'Cast' : 'Party'}">${icon('users')}<span>${isCompanion(c) ? 'Cast' : 'Party'}${activeParty(c).length ? ' ' + activeParty(c).length : ''}</span></button>
       <button class="hbtn wideonly" data-act="journal" aria-label="Journal">${icon('book')}<span>Journal</span></button>`}
+      <button class="hbtn" data-act="mix" aria-label="The mix">${icon('mix')}<span>Mix</span></button>
       <button class="hbtn" data-act="gamesettings" aria-label="Game Settings">${icon('gear')}<span>Game</span></button>
       <button class="hbtn" data-act="menu" aria-label="Menu">${icon('dots')}<span>More</span></button>
     </div>
@@ -339,6 +340,7 @@ function renderModal() {
   else if (S.modal === 'search') { [title, body] = searchModalHTML(); }
   else if (String(S.modal).startsWith('pal')) { [title, body] = palModalHTML(S.modal); }
   else if (S.modal === 'game') { title = 'Game Settings'; [tabs, body] = gameSettingsHTML(); }
+  else if (S.modal === 'mix') { title = 'The mix'; body = mixModalHTML(); }
   else if (S.modal === 'sheet') { title = 'Character'; [tabs, body] = sheetHTML(); }
   else if (S.modal === 'journal') { title = 'Journal'; [tabs, body] = journalBookHTML(); }
   else if (S.modal === 'tools') { title = 'Campaign tools'; [tabs, body] = journalHTML(); }
@@ -634,7 +636,7 @@ function connsHTML() {
 /* moved here so Game Settings can show them */
 const voiceSettingsHTML = () => `${TTS || VOICE.pc ? `<label class="f"><span>Narration</span><select data-bind="ui.voice"><option value="off" ${S.settings.ui.voice === 'off' ? 'selected' : ''}>Off</option><option value="tap" ${S.settings.ui.voice === 'tap' ? 'selected' : ''}>Tap "Read" to hear a scene</option><option value="auto" ${S.settings.ui.voice === 'auto' ? 'selected' : ''}>Read every scene aloud automatically</option></select></label>
       <label class="f"><span>Voices from</span><select data-bind="ui.voiceEngine"><option value="auto" ${(S.settings.ui.voiceEngine || 'auto') === 'auto' ? 'selected' : ''}>Automatic: natural PC voices when the helper has them</option><option value="pc" ${S.settings.ui.voiceEngine === 'pc' && VOICE.pc ? 'selected' : ''}>My PC (natural voices)${VOICE.pc ? '' : ' — not found, this device is used'}</option><option value="device" ${S.settings.ui.voiceEngine === 'device' || (S.settings.ui.voiceEngine === 'pc' && !VOICE.pc) ? 'selected' : ''}>This device's built-in voices</option></select></label>
-      <p class="hint">${VOICE.pc ? '<b style="color:var(--green)">✓ Natural PC voices found.</b> 27 voices, male and female, US and UK.' : 'Natural PC voices: not found, so narrator voices come from this device for now. On the PC run <b>Install voices.bat</b> once (in the same folder as the picture helper), then restart the helper.'} <button class="link" data-act="voicecheck">Check again</button></p>
+      <p class="hint" id="voiceStatus">${voiceStatusHTML()} <button class="link" data-act="voicecheck">Check again</button></p>
       ${engine() === 'pc' ? `<label class="f"><span>Narrator voice</span><select data-bind="ui.voicePC">${[...PC_VOICES.m, ...PC_VOICES.f].map(([id, l]) => `<option value="${id}" ${(S.settings.ui.voicePC || PC_NARRATOR) === id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`
         : `<label class="f"><span>Narrator voice</span><select data-bind="ui.voiceName"><option value="">Device default</option>${ttsVoices().map(v => `<option ${S.settings.ui.voiceName === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>`}
       ${bindCheck('ui.charVoices', 'Give every character their own voice: a male or female voice picked automatically and kept for the whole story')}
