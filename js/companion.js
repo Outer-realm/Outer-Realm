@@ -126,7 +126,8 @@ async function buildCast(c, concepts) {
       const j = tryJSON(stripThink(raw)); if (!j?.name) throw new Error('no character');
       const p = normComp(j, 'player'); p.revealed = true; c.party = arr(c.party); c.party.push(p);
       if (autoPortraitsOn()) portraitFor(c, p.id, true);
-    } catch (e) { console.warn('Cast build failed', e); c.messages.push({ id: uid(), role:'sys', text:`Couldn't create "${concept.slice(0, 40)}". You can add them later in Cast.` }); }
+      bgOK('cast', c);
+    } catch (e) { bgFail('cast', e, c, `Couldn't create "${concept.length > 40 ? concept.slice(0, 40) + '…' : concept}"`); }
     c.messages = c.messages.filter(m => !m.tmp);
   }
   if (activeParty(c).length) c.messages.push({ id: uid(), role:'sys', text:`Your cast: ${activeParty(c).map(p => p.name).join(', ')}.` });

@@ -52,6 +52,7 @@ function topNavHTML(active) {
           <button data-act="settings">${icon('gear')}<span>All settings</span><span class="dchev">›</span></button>
           ${cur() ? `<button data-act="gamesettings">${icon('gear')}<span>This game's settings</span><span class="dchev">›</span></button>` : ''}
           <button data-act="setup">${icon('spark')}<span>Setup</span><span class="dchev">›</span></button>
+          <button data-act="check">${icon('shield')}<span>System check</span><span class="dchev">›</span></button>
           <button data-act="guide">${icon('help')}<span>Rules &amp; guide</span><span class="dchev">›</span></button>
         </nav>
         <div class="dsep"></div>

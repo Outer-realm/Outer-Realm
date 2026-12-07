@@ -6,7 +6,7 @@ function renderSetup() {
   const sc = $('.page')?.scrollTop || 0;
   const ready = textReady(); const fid = folderIdFrom(S.settings.drive.folder);
   const hosted = /^https?:/.test(location.protocol);
-  app().innerHTML = `<div class="pagebar"><button class="iconbtn" data-act="home">${icon('back')}</button><h2>Setup</h2></div>
+  app().innerHTML = `<div class="pagebar"><button class="iconbtn" data-act="home">${icon('back')}</button><h2>Setup</h2><button class="btn sm ghost" data-act="check">${icon('shield')}<span>System check</span></button></div>
   <div class="page">
     <div class="sect">1 · Story AI <small>${ready ? '<span style="color:var(--green)">done</span>' : 'required'}</small></div>
     <p class="hint" style="color:var(--ink)">Get one or more free keys. More than one lets the app switch automatically when a free limit runs out.</p>
@@ -332,6 +332,7 @@ async function verifyConn(conn) {
 function keyHint(e, conn) {
   const m = String(e && e.message || e);
   const s = Number(e && e.status) || Number((m.match(/HTTP (\d{3})/) || [])[1]) || 0;
+  if (s === 400) return 'The provider rejected the request (HTTP 400) — usually a key with a typo or extra spaces. Copy it again from the provider page.';
   if (s === 401 || s === 403) return `Key rejected (HTTP ${s}). Copy it again from the provider page — no spaces, quotes or “Bearer”.`;
   if (s === 402) return 'That account has no credit right now (HTTP 402). Add a payment method, or use a free model.';
   if (s === 404) return 'The API address is wrong (HTTP 404). Check the base address for this provider.';
@@ -463,4 +464,164 @@ $('#importFile').addEventListener('change', async e => {
     data.deleted = {}; mergeIn(data); const np = palRestore(data.companions); toast(`Restored — ${Object.keys(data.campaigns).length} adventure(s)${data.companions ? `, ${np} companion(s) with their chats, memories and personas` : ''}.`, 5000); rerender(); scheduleSync();
   } catch (err) { toast('Restore failed: ' + err.message, 5000); }
 });
+
+/* =========================================================================
+   System check - one page that says what is working and the single thing to
+   do about whatever is not, instead of the same state spread across Setup
+   and the Settings tabs. Ollama, the picture helper, Forge, Google Drive,
+   the key vault and every AI key each get a line.
+   ========================================================================= */
+const SYS = { rows: {}, running: false, at: 0 };
+
+function sysRows() {
+  const list = [
+    { key:'ollama', name:'Ollama (your own AI)' },
+    { key:'helper', name:'Picture helper' },
+    { key:'forge', name:'Forge (Stable Diffusion pictures)' },
+    { key:'drive', name:'Google Drive saves' },
+    { key:'vault', name:'Key vault' }
+  ];
+  const cl = conns();
+  if (!cl.length) list.push({ key:'key:none', name:'Story AI key' });
+  for (const cn of cl) list.push({ key:'key:' + cn.id, name:(cn.preset === 'ollama' ? 'Ollama model' : cn.label + ' key') + (S.settings.ai.active === cn.id ? ' · in use' : '') });
+  return list;
+}
+function sysRowHTML(r) {
+  const st = r.st || 'idle';
+  const word = st === 'busy' ? 'Checking…' : st === 'ok' ? 'Working' : st === 'warn' ? 'Optional' : st === 'bad' ? 'Not working' : '';
+  return `<div class="sysrow ${st}" id="sys-${esc(r.key)}">
+    <span class="sysdot" aria-hidden="true"></span>
+    <div class="grow"><b>${esc(r.name)}</b> <span class="sysst">${st === 'busy' ? '<span class="spin sm" style="display:inline-block;vertical-align:-3px;margin-right:5px"></span>' : ''}${word}</span>
+      <div class="hint">${esc(r.detail || 'Waiting…')}</div>
+      ${r.fix ? `<div class="hint fix"><b>Fix:</b> ${esc(r.fix)}</div>` : ''}</div>
+    ${r.act ? `<button class="btn sm${st === 'bad' ? ' gold' : ''}" data-act="${esc(r.act.a)}">${esc(r.act.label)}</button>` : ''}</div>`;
+}
+function sysSet(key, st, detail, fix, act) {
+  const r = SYS.rows[key]; if (!r) return null;
+  r.st = st; r.detail = detail; r.fix = fix || ''; r.act = act || null;
+  sysPaint(key); return r;
+}
+function sysPaint(key) {
+  const r = SYS.rows[key]; const el = document.getElementById('sys-' + key);
+  if (r && el) el.outerHTML = sysRowHTML(r);
+  sysSummary();
+}
+function sysSummary() {
+  const el = $('#sysSum'); if (!el) return;
+  const rows = Object.values(SYS.rows);
+  const busy = rows.filter(r => !r.st || r.st === 'idle' || r.st === 'busy').length;
+  const bad = rows.filter(r => r.st === 'bad').length, warn = rows.filter(r => r.st === 'warn').length, ok = rows.filter(r => r.st === 'ok').length;
+  if (busy) { el.className = 'card'; el.innerHTML = `<span class="spin sm" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>Checking ${rows.length} thing${rows.length === 1 ? '' : 's'}…`; return; }
+  el.className = 'card' + (bad ? ' notice' : '');
+  const opt = warn ? ` · ${warn} optional service${warn === 1 ? '' : 's'} off (the game still works)` : '';
+  el.innerHTML = bad
+    ? `<b>${bad} thing${bad === 1 ? '' : 's'} needs a hand.</b> ${ok} of ${rows.length} checks pass${opt}. The fix is on each line.`
+    : `<b>Everything needed is working.</b> ${ok} of ${rows.length} checks pass${opt}.`;
+}
+function renderCheck() {
+  musicScene(null); S.view = 'check';
+  const rows = sysRows(); const live = new Set(rows.map(r => r.key));
+  for (const k of Object.keys(SYS.rows)) if (!live.has(k)) delete SYS.rows[k];
+  for (const r of rows) SYS.rows[r.key] = { ...r, st:'idle', detail:'Waiting…', fix:'', act:null };
+  app().innerHTML = `<div class="pagebar"><button class="iconbtn" data-act="home" aria-label="Back">${icon('back')}</button><h2>System check</h2><button class="btn sm" data-act="syscheck">${icon('redo')}<span>Check again</span></button></div>
+    <div class="page">
+      <p class="hint" style="color:var(--ink)">Everything the app talks to, in one place. Each line says what it found and the one thing that fixes it. Pictures and Google Drive are optional: the game still runs without them.</p>
+      <div class="card" id="sysList">${rows.map(sysRowHTML).join('')}</div>
+      <div class="card" id="sysSum" style="margin-top:12px"></div>
+      <p class="hint">Checks run when the page opens. The ones for your PC need it awake and on the same network (or Tailscale).</p>
+    </div>`;
+  runSystemCheck();
+}
+
+async function runSystemCheck() {
+  if (SYS.running) return;
+  SYS.running = true; SYS.at = Date.now();
+  for (const r of Object.values(SYS.rows)) { r.st = 'busy'; r.detail = 'Checking…'; r.fix = ''; r.act = null; }
+  const list = $('#sysList'); if (list) list.innerHTML = Object.values(SYS.rows).map(sysRowHTML).join('');
+  sysSummary();
+  const jobs = [sysCheckOllama(), sysCheckHelper(), sysCheckForge(), sysCheckDrive(), sysCheckVault()];
+  const cl = conns();
+  if (!cl.length) sysSet('key:none', 'bad', 'No AI is connected, so no story can be written.', 'Add one free key (OpenRouter or Google Gemini) on the Setup page.', { a:'setup', label:'Add a key' });
+  for (const cn of cl) jobs.push(sysCheckKey(cn));
+  await Promise.all(jobs.map(p => Promise.resolve(p).catch(() => {})));
+  SYS.running = false; sysSummary();
+}
+
+const sysTimeout = ms => AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
+async function sysCheckOllama() {
+  const oc = conns().find(c => c.preset === 'ollama');
+  const base = String(oc && oc.baseUrl || 'http://localhost:11434').replace(/\/+$/, '');
+  sysSet('ollama', 'busy', 'Checking…');
+  try {
+    const r = await fetch((oc ? base : base + '/api/tags'), { signal: sysTimeout(4000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); const n = arr(j.data || j.models).length;
+    if (!oc) return sysSet('ollama', 'ok', `Running on this computer with ${n} model${n === 1 ? '' : 's'}. Optional: add it for free, private, unlimited stories.`, '', { a:'setup', label:'Add Ollama' });
+    if (!n) return sysSet('ollama', 'warn', 'Running, but it has no models installed yet, so the story cannot use it.', 'In Command Prompt run: ollama pull dolphin3 (rules and records), then a storyteller such as qwen3.5:9b.');
+    sysSet('ollama', 'ok', `Running · ${n} model${n === 1 ? '' : 's'}${oc.model ? ' · using ' + oc.model : ' · no model chosen yet'}.`, oc.model ? '' : 'Pick a model for this connection on the Setup page.');
+  } catch (e) {
+    if (oc) sysSet('ollama', 'warn', `Not answering at ${base}.`, 'Start Ollama on the PC (the llama icon by the clock). From a phone, check Tailscale is connected and the address is right.');
+    else if (isPhone()) sysSet('ollama', 'warn', 'Ollama runs on your PC; this device cannot see it.', 'On the PC this page will find it. To use it from a phone, put the PC\'s Tailscale address in Setup → Add Ollama by hand.');
+    else sysSet('ollama', 'warn', 'Not running on this computer. Optional: your own AI, free and private.', 'Download it from ollama.com, start it, then use Setup → Find Ollama.', { a:'setup', label:'Setup' });
+  }
+}
+async function sysCheckHelper() {
+  sysSet('helper', 'busy', 'Checking…');
+  NET.checked = 0;
+  const h = await NET.helper().catch(() => false);
+  if (h) sysSet('helper', 'ok', `Running · web search via ${h.searxng ? 'SearXNG (no limits)' : 'DuckDuckGo'}, pages read on your PC.`);
+  else sysSet('helper', 'warn', 'Not reachable. Optional: lookups fall back to Wikipedia, and the natural PC voices need it.', 'Run "Start Ironquill pictures" on your PC. From a phone, connect Tailscale first.');
+}
+async function sysCheckForge() {
+  const base = forgeUrl();
+  sysSet('forge', 'busy', 'Checking…');
+  try {
+    const r = await fetch(base + '/sdapi/v1/sd-models', { signal: sysTimeout(6000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const n = arr(await r.json()).length;
+    sysSet('forge', 'ok', `Forge is answering${n ? ` · ${n} model${n === 1 ? '' : 's'} loaded` : ''} (through ${base}).`);
+  } catch (e) {
+    sysSet('forge', 'warn', `Not answering at ${base}. Optional: without it pictures come from the free online service.`, 'Start Forge from the picture helper window on your PC, then tap Check again.', { a:'sysimg', label:'Picture settings' });
+  }
+}
+async function sysCheckDrive() {
+  const key = 'drive';
+  if (!Drive.configured()) return sysSet(key, 'warn', 'Not set up. Optional: adventures stay on this device only.', 'Set the folder link and Google Client ID on the Setup page.', { a:'setup', label:'Set up Drive' });
+  if (!Drive.valid()) return sysSet(key, 'warn', 'Set up, but not signed in on this device.', 'Tap Connect & sync once to sign in to Google.', { a:'sync', label:'Connect & sync' });
+  sysSet(key, 'busy', 'Checking the saves folder…');
+  try {
+    const r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(Drive.root()) + '?fields=id,name', { headers: { Authorization: 'Bearer ' + Drive.token } });
+    if (r.status === 401) throw Object.assign(new Error('expired'), { code: 401 });
+    if (r.status === 404) throw Object.assign(new Error('missing'), { code: 404 });
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { code: r.status });
+    const j = await r.json(); const who = await Drive.who().catch(() => '');
+    sysSet(key, 'ok', `Connected${who ? ' as ' + who : ''} · folder "${j.name || 'Drive'}".`);
+  } catch (e) {
+    if (e.code === 401) sysSet(key, 'warn', 'The Google sign-in has expired.', 'Tap Connect & sync to sign in again.', { a:'sync', label:'Reconnect' });
+    else if (e.code === 404) sysSet(key, 'bad', 'Signed in, but the saves folder cannot be found (it may have been deleted or moved).', 'Paste the Drive folder link again on the Setup page.', { a:'setup', label:'Fix folder' });
+    else sysSet(key, 'bad', 'Could not reach Google Drive: ' + bgWhy(e, 'drive') + '.', 'Check the internet connection, then tap Connect & sync.', { a:'sync', label:'Reconnect' });
+  }
+}
+function sysCheckVault() {
+  const key = 'vault';
+  if (!Drive.configured()) return sysSet(key, 'warn', 'Not in use. It keeps your AI keys sealed in Google Drive.', 'Set up Google Drive, then save the keys to the vault.', { a:'sysdrive', label:'Drive settings' });
+  const st = Vault.status();
+  if (S.vaultLocked || S.savesLocked || /^locked/.test(st)) return sysSet(key, 'bad', 'Locked: ' + st + '.', 'Type the vault passphrase in Google Drive settings to unlock it.', { a:'sysdrive', label:'Enter passphrase' });
+  if (!Vault.get()) return sysSet(key, 'warn', S.vaultFound ? 'A vault is in Drive, but this device has no passphrase for it.' : 'No passphrase yet, so nothing is sealed.', 'Choose a passphrase in Google Drive settings and save the keys to the vault — it is the only way back in on another device.', { a:'sysdrive', label:'Open Drive settings' });
+  sysSet(key, 'ok', `Unlocked${S.vaultAt ? ' · saved ' + ago(S.vaultAt) : ''}. Keys and sealed saves open on any device with this passphrase.`);
+}
+async function sysCheckKey(cn) {
+  const key = 'key:' + cn.id;
+  if (!connReady(cn)) {
+    const what = !cn.model ? 'no model chosen yet' : (!cn.apiKey && PRESETS[cn.preset]?.key ? 'no key yet' : 'not ready');
+    return sysSet(key, 'bad', 'Not usable: ' + what + '.', 'Paste the key on the Setup page and let it pick a model.', { a:'setup', label:'Fix on Setup' });
+  }
+  sysSet(key, 'busy', 'Asking for its model list…');
+  try {
+    const list = await listModels(cn);
+    sysSet(key, 'ok', `${maskKey(cn.apiKey) ? maskKey(cn.apiKey) + ' · ' : ''}${list.length} model${list.length === 1 ? '' : 's'} · using ${cn.model}.`);
+  } catch (e) {
+    sysSet(key, 'bad', 'The key could not be used just now.', keyHint(e, cn) + ' Then tap Check again.', { a:'sysai', label:'Story AI settings' });
+  }
+}
 

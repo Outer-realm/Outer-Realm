@@ -606,7 +606,9 @@ async function maybeSummarize(c, force = false) {
       { role:'user', content:`CURRENT SUMMARY:\n${c.summary || '(none yet)'}\n\nNEW EVENTS:\n${chunk}\n\nWrite the updated summary.` }
     ], { stream:false, maxTokens:800, temperature:0.3, helper:true })).trim();
     if (out) { c.summary = out; c.summarizedUpTo = end; }
-  } catch (e) { console.warn('Summary failed', e); }
+    bgOK('summary', c);
+    return true;
+  } catch (e) { if (e.name !== 'AbortError') bgFail('summary', e, c); return false; }
 }
 
 /* =========================================================================

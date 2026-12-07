@@ -97,12 +97,13 @@ async function condenseNow(c) {
   if (!c || c.memBusy) return;
   c.memBusy = true; renderMemNow(c);
   const before = num(c.summarizedUpTo);
-  try { await maybeSummarize(c, true); }
-  catch (e) { console.warn('Condense failed', e); toast('Could not condense the story: ' + (e.message || e), 5000); }
+  let ok = true;
+  try { ok = await maybeSummarize(c, true) !== false; }
+  catch (e) { ok = false; console.warn('Condense failed', e); toast('Could not condense the story: ' + (e.message || e), 5000); }
   c.memBusy = false;
   touch(c); scheduleSync(); renderMemNow(c);
   if (num(c.summarizedUpTo) > before) toast('Older turns are now in the story so far.', 4000);
-  else toast('Nothing to condense yet — the story is still short.', 4000);
+  else if (ok) toast('Nothing to condense yet — the story is still short.', 4000);
 }
 
 /* ---------- Panel → Memory ---------- */

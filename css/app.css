@@ -155,6 +155,7 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 .o{font-weight:800;letter-spacing:.03em;font-size:13px}
 .o.success{color:var(--green)}.o.failure{color:var(--red)}
 .msg.sys{text-align:center;color:var(--gold2);font-size:13.5px;font-weight:600}
+.msg.sys.warn{text-align:left;color:var(--ink);background:color-mix(in srgb,var(--red) 13%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent);border-radius:12px;padding:9px 12px;line-height:1.45}
 .msg.err .card{border-color:#6a3328;background:#2a1713;color:#f2c2b6;font-size:14px}
 .msgacts{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
 .msgacts button{display:inline-flex;align-items:center;gap:5px;background:none;border:1px solid transparent;color:var(--faint);font-size:12.5px;padding:5px 8px;border-radius:8px}
@@ -211,6 +212,21 @@ textarea{resize:vertical;min-height:70px;line-height:1.45}
 .stat .act{display:flex;justify-content:center;gap:4px;margin-top:4px}
 .quest{display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .quest .grow{flex:1;font-size:15px}
+/* system check: one line per service, its state, and the single fix beside it */
+.sysrow{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--line)}
+.sysrow:last-child{border-bottom:none;padding-bottom:2px}
+.sysdot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:6px;background:var(--faint)}
+.sysrow.ok .sysdot{background:var(--green)}
+.sysrow.warn .sysdot{background:#d6a84e}
+.sysrow.bad .sysdot{background:var(--red)}
+.sysrow.busy .sysdot{background:var(--gold)}
+.sysrow .sysst{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
+.sysrow.ok .sysst{color:var(--green)}
+.sysrow.warn .sysst{color:#b98a3a}
+.sysrow.bad .sysst{color:var(--red)}
+.sysrow .fix{color:var(--ink)}
+.sysrow .fix b{color:var(--gold2)}
+.sysrow .btn{flex:none;margin-top:2px}
 .quest.completed .grow{color:var(--green);text-decoration:line-through}
 .quest.failed .grow{color:var(--red);text-decoration:line-through}
 .pill{font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel)}

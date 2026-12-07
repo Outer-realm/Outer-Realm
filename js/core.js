@@ -125,6 +125,51 @@ const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICON[
 let toastTimer;
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms); }
 
+/* ---------- background AI trouble ----------
+   The recap, the running summary, the cast builder and web lookups all ask the AI on their own,
+   while the player is reading. When one of them fails nobody used to see why: it was a line in
+   the console. They all report through bgFail now, and the reason is written into the story the
+   player is reading. The same problem is only written once every 20 minutes, so a rejected key
+   says its piece without burying the story in warnings. */
+const BG_JOBS = { summary:"The story summary didn't update", lookup:"A web lookup didn't finish" };
+const BG_HINT = { summary:'Your older scenes are safe: the GM keeps using the last summary it wrote.', cast:'You can add them yourself later in Cast.', lookup:'The GM is answering from what it already knows.' };
+const bgSeen = {};
+const BG_EVERY = 20 * 60 * 1000;
+function bgWhy(e, job) {
+  let s = String((e && e.message != null ? e.message : e) || '').replace(/\s+/g, ' ').trim();
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(s)) s = job === 'lookup' ? "couldn't reach the helper on your PC or the web (it may be closed or offline)" : "couldn't reach the AI (no internet, or the address is wrong)";
+  /* providers answer errors with a blob of JSON: keep the words a player can act on, not the braces */
+  const blob = s.match(/\{.*\}/);
+  if (blob) {
+    const said = s.match(/"(?:message|msg|error|detail)"\s*:\s*"([^"]{3,180})"/);
+    s = s.replace(blob[0], said ? said[1] : '').replace(/[:\-–]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  if (!s) s = 'the AI sent nothing back';
+  return s.length > 220 ? s.slice(0, 217) + '…' : s;
+}
+/* one warning in the story per problem; returns the line it wrote, or '' when it was a repeat */
+function bgFail(job, e, c, note) {
+  try { console.warn(job + ' failed', e); } catch {}
+  const why = bgWhy(e, job);
+  const camp = c || cur();
+  const key = job + (note ? '|' + note : '');
+  const seen = bgSeen[camp?.id || ''] || (bgSeen[camp?.id || ''] = {});
+  const was = seen[key];
+  if (was && was.why === why && Date.now() - was.at < BG_EVERY) return '';
+  seen[key] = { why, at: Date.now() };
+  const line = (note || BG_JOBS[job] || "A background AI job didn't work") + ': ' + why + (BG_HINT[job] ? '. ' + BG_HINT[job] : '');
+  if (camp && Array.isArray(camp.messages)) {
+    camp.messages.push({ id: uid(), role:'sys', warn:true, job, text:'⚠ ' + line, t: Date.now() });
+    if (S.view === 'game' && cur() === camp) renderLog(true);
+  } else toast('⚠ ' + line, 8000);
+  return line;
+}
+/* it worked again: let the next failure say its piece too */
+function bgOK(job, c) {
+  const seen = bgSeen[(c || cur())?.id || '']; if (!seen) return;
+  for (const k of Object.keys(seen)) if (k === job || k.startsWith(job + '|')) delete seen[k];
+}
+
 /* ---------- providers & content ---------- */
 /* Google OAuth Client ID for Drive sync. Not a secret — once you create one,
    paste it here so every device only has to tap "Connect Google Drive". */

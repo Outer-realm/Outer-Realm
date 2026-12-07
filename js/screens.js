@@ -209,6 +209,7 @@ function msgHTML(m, c, isLastGM) {
       ${(r.extras || []).map(x => `<br>${esc(x)}`).join('')}</div></div>${notesHTML(m.notes)}</div>`;
   }
   if (m.role === 'sys' && m.narr) return `<div class="msg gm narr2"><div class="narr">${md(m.text)}</div></div>`;
+  if (m.role === 'sys' && m.warn) return `<div class="msg sys warn" role="status">${esc(m.text)}</div>`;
   if (m.role === 'sys') return `<div class="msg sys">${esc(m.text)}</div>`;
   if (m.role === 'comp') return compMsgHTML(m, c);
   if (m.role === 'err') { const act = activeConn(); const others = conns().filter(x => connReady(x) && x !== act);

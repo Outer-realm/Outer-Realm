@@ -88,8 +88,14 @@ async function lookupLore(c, name, { manual = false } = {}) {
     L[k] = entry;
     const e = arr(c.codex).find(x => loreKey(x.name) === k); if (e) e.lore = entry.text;
     touch(c); scheduleSync();
+    bgOK('lookup', c);
     return entry;
-  } catch (e) { console.warn('Lookup failed', name, e); if (manual) throw e; return null; }
+  } catch (e) {
+    /* a lookup the GM did by itself used to fail in the console only; a manual one reports in the modal */
+    if (manual) { console.warn('Lookup failed', name, e); throw e; }
+    bgFail('lookup', e, c);
+    return null;
+  }
 }
 /* ---------- the AI looks things up by itself ---------- */
 /* most turns are ordinary actions: only ask the AI about looking something up when the turn names something

@@ -203,6 +203,11 @@ document.addEventListener('click', e => {
     case 'import': $('#importFile').click(); break;
     case 'wipe': if (confirm('Erase all adventures and settings on this device? (Google Drive copies are not touched.)')) { localStorage.clear(); location.reload(); } break;
     case 'setup': closeModal(); renderSetup(); app().querySelector('.page').scrollTop = 0; break;
+    case 'check': closeModal(); renderCheck(); break;
+    case 'syscheck': runSystemCheck(); break;
+    case 'sysai': openModal('settings', 'ai'); break;
+    case 'sysdrive': openModal('settings', 'drive'); break;
+    case 'sysimg': openModal('settings', 'images'); break;
     case 'noop': break;
     case 'findollama': detectOllama(); break;
     case 'keypaste': { const v = $('#keyPaste')?.value || ''; if (!v.trim()) { toast('Paste a key first.'); break; } importKeys(v); break; }

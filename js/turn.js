@@ -792,11 +792,18 @@ async function makeRecap(c, force) {
       { role:'user', content:`CHARACTER: ${c.character.name}\n\nSTORY SO FAR:\n${c.summary || '(none)'}\n\nMOST RECENT SCENES:\n${storyLines(c, 8)}` }
     ], { stream:false, maxTokens:400, temperature:0.6 })).trim();
     S.recap = t ? { id: c.id, text: t } : null;
-  } catch (e) { S.recap = null; if (force) toast('Recap failed: ' + e.message, 5000); }
+  } catch (e) {
+    /* the recap is the first thing a returning player looks for, so a failed one says why in its
+       own card instead of leaving a blank gap (and its reason in the console only) */
+    console.warn('Recap failed', e); S.recap = { id: c.id, error: bgWhy(e, 'recap') };
+  }
   if (S.view === 'game' && S.activeId === c.id) renderLog(true);
 }
 function recapHTML(c) {
   const r = S.recap; if (!r || r.id !== c.id) return '';
+  if (r.error) return `<div class="msg"><div class="card recap"><div class="h">Previously on ${esc(c.title)}…</div>
+    <p class="hint" style="color:var(--ink);margin:0">Couldn't write the recap: ${esc(r.error)}</p>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="recap">${icon('redo')} Try again</button><button class="btn sm ghost" data-act="settings">${icon('gear')} AI settings</button><button class="btn sm ghost" data-act="recapdone">Continue without it</button></div></div></div>`;
   return `<div class="msg"><div class="card recap"><div class="h">Previously on ${esc(c.title)}…</div>${r.loading ? `<div class="row"><span class="spin sm"></span> <span class="hint" style="margin:0">${esc(gmOf(c).name)} is catching you up…</span></div>` : `<div style="font-family:var(--serif);line-height:1.6">${md(r.text)}</div><button class="btn sm" data-act="recapdone" style="margin-top:10px">Continue</button>`}</div></div>`;
 }
 
