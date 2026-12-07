@@ -315,11 +315,47 @@ async function restartEngine() {
 }
 const LOCAL = { url: {}, fail: {}, jobs: {}, queue: [], running: false, found: false };
 function hashStr(s) { let h1 = 0x811c9dc5, h2 = 0x9e3779b1; for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 16777619); h2 = Math.imul(h2 ^ ch, 2246822507); } return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16); }
+/* ---------- no picture is kept on this device ----------
+   Every picture belongs in Drive, sealed with the vault like the rest. This device holds the last few in
+   memory only, so the picture you just painted stays on screen; anything older is fetched from Drive when
+   it is shown again. Nothing reaches a disk until you download it.
+   Pictures an older build left in this browser's IndexedDB are read once, sent up to Drive, and then
+   deleted from the browser. */
 const IDB = {
-  db: null,
-  open() { if (!this.db) this.db = new Promise((res, rej) => { const r = indexedDB.open('ironquill-images', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
-  async get(k) { try { const db = await this.open(); return await new Promise(res => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch { return null; } },
-  async put(k, v) { try { const db = await this.open(); await new Promise(res => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+  mem: new Map(), legacy: null, legacyTried: false,
+  async legacyDb() {
+    if (this.legacyTried) return this.legacy;
+    this.legacyTried = true;
+    try {
+      const names = indexedDB.databases ? await indexedDB.databases() : null;
+      if (names && !names.some(d => d.name === 'ironquill-images')) return (this.legacy = null);
+      this.legacy = await new Promise(res => {
+        const r = indexedDB.open('ironquill-images', 1);
+        r.onupgradeneeded = () => { try { r.transaction.abort(); } catch {} };   /* never create the store again */
+        r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+      });
+    } catch { this.legacy = null; }
+    return this.legacy;
+  },
+  async legacyGet(k) {
+    const db = await this.legacyDb(); if (!db || !db.objectStoreNames.contains('img')) return null;
+    try { return await new Promise(res => { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch { return null; }
+  },
+  async get(k) {
+    const held = this.mem.get(k); if (held) return held;
+    const old = await this.legacyGet(k); if (!old) return null;
+    this.put(k, old);
+    /* it only ever existed on this device: send it up, and take it off the disk once Drive has it */
+    try { if (S.settings.image.driveSave !== false && Drive.configured()) DriveImg.queue(k); } catch {}
+    return old;
+  },
+  async put(k, v) { if (!k || !v) return; this.mem.delete(k); this.mem.set(k, v); while (this.mem.size > 80) this.mem.delete(this.mem.keys().next().value); },
+  async dropLegacy(k) {
+    try {
+      const db = await this.legacyDb(); if (!db || !db.objectStoreNames.contains('img')) return;
+      await new Promise(res => { const t = db.transaction('img', 'readwrite'); t.objectStore('img').delete(k); t.oncomplete = res; t.onerror = res; });
+    } catch {}
+  }
 };
 function forgeJob(prompt, seed, c, neg = '', ref = null, subject = null, model = '', forced = '') {
   const s = S.settings.image; const pick = pickForgeModel(c, prompt, subject, model);
@@ -387,6 +423,26 @@ function paintHudUpdate() {
     <div class="phBar"><i style="width:${Math.max(6, pct)}%"></i></div>
     <div class="phMeta">${left} left · about ${eta} to go</div>`;
 }
+/* One wait per page load. A page that has just been opened may not have its Drive token back yet, and
+   looking before that would paint a second copy of a picture Drive already holds. */
+let driveWaited = 0;
+async function onceWaitForDrive() {
+  if (driveWaited) return; driveWaited = Date.now();
+  if (S.settings.image.driveSave === false || !Drive.configured() || Drive.valid()) return;
+  Drive.init();   /* the token is handed back from this device's storage when the app starts */
+  for (let i = 0; i < 6 && !Drive.valid(); i++) await new Promise(r => setTimeout(r, 1000));
+}
+/* Drive is set up, but this device is not signed in: the picture is probably in Drive already, so hold it and
+   ask for the sign-in instead of painting a different one. */
+const driveHold = () => S.settings.image.driveSave !== false && Drive.configured() && !Drive.valid();
+/* a sign-in means the pictures that were waiting for Drive can be looked up now */
+function driveResume() {
+  try {
+    for (const k of Object.keys(LOCAL.fail)) if (/Google Drive/.test(LOCAL.fail[k])) delete LOCAL.fail[k];
+    if (S.view === 'library' && typeof renderLibrary === 'function') renderLibrary();
+    else if (S.view === 'game' && typeof renderGame === 'function') renderGame();
+  } catch {}
+}
 async function pumpLocal() {
   if (LOCAL.running) return; LOCAL.running = true;
   try {
@@ -400,13 +456,29 @@ async function pumpLocal() {
         if (!blob) { blob = await DriveImg.get(job.k); if (blob) IDB.put(job.k, blob); }
         if (!blob && job.alt) { blob = await IDB.get(job.alt) || await DriveImg.get(job.alt); if (blob) IDB.put(job.k, blob); }
         if (!blob) {
+          /* Before painting a second copy, give a freshly opened page the moment it needs to get its Drive
+             token back, then look again: the copy in Drive is the picture. */
+          await onceWaitForDrive();
+          blob = (await DriveImg.get(job.k)) || (job.alt ? await DriveImg.get(job.alt) : null);
+          if (blob) IDB.put(job.k, blob);
+        }
+        if (!blob && driveHold()) {
+          /* never paint a second copy over one that is already in Drive */
+          LOCAL.fail[job.k] = 'Saved in Google Drive. Sign in to Drive (Sync) to see this picture.';
+          (LOCAL.failAt = LOCAL.failAt || {})[job.k] = Date.now();
+        } else if (!blob && await DriveImg.has(job.k)) {
+          /* it is in Drive, sealed, and this device has not unlocked the vault that holds the key: never
+             paint over the stored picture, say what to do instead */
+          LOCAL.fail[job.k] = 'Saved in Google Drive, sealed. Unlock the vault to see it.';
+          (LOCAL.failAt = LOCAL.failAt || {})[job.k] = Date.now();
+        } else if (!blob) {
           blob = await forgeGenerate(job); await IDB.put(job.k, blob);
           if (S.settings.image.driveSave !== false && Drive.configured()) {
             DriveImg.queue(job.k, job.ctx);
             if (String(job.ctx?.id || '').startsWith('pal_')) { if (window.palPicsChanged) window.palPicsChanged(String(job.ctx.id).slice(4)); scheduleSync(); }
           }
         }
-        LOCAL.url[job.k] = URL.createObjectURL(blob);
+        if (blob) LOCAL.url[job.k] = URL.createObjectURL(blob);
       } catch (e) { LOCAL.fail[job.k] = e.message || String(e); (LOCAL.failAt = LOCAL.failAt || {})[job.k] = Date.now(); }
       /* only real painting counts towards the ETA; a cached picture is instant */
       const took = (Date.now() - t0) / 1000;
@@ -772,8 +844,13 @@ function imageUrl(img, c) {
   const neg = String(img.neg || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   /* who this picture is of, when the app knows: a companion, the player, a party member or an NPC */
   const subject = img.subj && typeof subjChar === 'function' ? subjChar(img.subj) : null;
+  const ref = s.refPhotos !== false && img.subj && typeof subjRef === 'function' ? subjRef(img.subj) : null;
+  /* A picture's key is fixed the first time it is shown, and then kept on the picture itself (and so in the
+     saved game). Every device, and every later change of model, steps or art style, looks for the same file in
+     Drive instead of painting a second one. */
+  if (!img.k && s.mode === 'local') img.k = localKeyFor(img, c, subject, ref);
   /* the local painter adds the standing extra itself, so the picture store key stays tied to the picture's own prompt */
-  if (s.mode === 'local') return localImageUrl(prompt, img.seed || 1, c, neg, s.refPhotos !== false && img.subj && typeof subjRef === 'function' ? subjRef(img.subj) : null, subject, img.model, img.k);
+  if (s.mode === 'local') return localImageUrl(prompt, img.seed || 1, c, neg, ref, subject, img.model, img.k);
   /* online services take the standing additions in the request itself */
   const fullPrompt = img.prompt && picLook() ? `${prompt}, ${picLook()}`.slice(0, 2000) : prompt;
   const fullNeg = [neg, picAvoid()].filter(Boolean).join(', ').slice(0, 700);
@@ -830,7 +907,7 @@ const Drive = {
     return new Promise((res, rej) => {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: cid, scope: 'https://www.googleapis.com/auth/drive',
-        callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.token = r.access_token; this.exp = Date.now() + (num(r.expires_in) || 3600) * 1000; LS.set('iq.drivetoken', { token: this.token, exp: this.exp }); LS.set('iq.driveok', true); this.who(); res(this.token); },
+        callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.token = r.access_token; this.exp = Date.now() + (num(r.expires_in) || 3600) * 1000; LS.set('iq.drivetoken', { token: this.token, exp: this.exp }); LS.set('iq.driveok', true); this.who(); if (typeof driveResume === 'function') driveResume(); res(this.token); },
         error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google sign-in was closed.' : (e?.message || 'Google sign-in failed — allow pop-ups for this site.')))
       });
       client.requestAccessToken({ prompt: LS.get('iq.driveok', false) ? '' : 'consent' });
@@ -970,6 +1047,11 @@ const DriveImg = {
       return out;
     }
     catch (e) { console.warn('Drive picture read failed', e); return null; }
+  },
+  /* is this picture already in Drive? (a sealed one cannot be opened here until the vault is unlocked) */
+  async has(k) {
+    if (!this.ready()) return false;
+    try { await this.ensure(); if (this.index[k]) return true; await this.scanPhotos(); return !!this.index[k]; } catch { return false; }
   },
   /* the folder for one companion (Companions/<name>), found by its hidden iqPal tag */
   async companionFolder(palId) {
@@ -1130,7 +1212,7 @@ const DriveImg = {
       for (const item of this.pending()) {
         const k = typeof item === 'string' ? item : item.k; const ctx = typeof item === 'string' ? null : item.ctx;
         const blob = await IDB.get(k);
-        if (blob) { try { await this.upload(k, blob, ctx); } catch (e) { console.warn('Drive picture upload failed', e); break; } }
+        if (blob) { try { await this.upload(k, blob, ctx); await IDB.dropLegacy(k); } catch (e) { console.warn('Drive picture upload failed', e); break; } }
         LS.set('iq.imgPending', this.pending().filter(x => x !== item));
       }
     } finally { this.busy = false; }
@@ -1531,6 +1613,7 @@ function createCampaign(s0 = false) {
   if (arr(D.cards).length) c.cards = D.cards.map(x => ({ ...x }));
   if (D.portrait) { c.character.portrait = { ...D.portrait }; c.gallery = [{ id: uid(), kind:'character', name: c.character.name, prompt: D.portrait.prompt, seed: D.portrait.seed, day: 1, t: Date.now() }]; }
   S.campaigns[id] = c; delete S.deleted[id]; saveCampaigns();
+  ensureCover(c);   /* one cover for this game, fixed now and kept with the campaign */
   const cast = c.mode === 'companion' ? String(D.castText || '').split('\n').map(x => x.replace(/^\s*[-*•\d.)]+\s*/, '').trim()).filter(Boolean).slice(0, 8) : [];
   S.draft = null; openGame(id);
   if (autoPortraitsOn()) peopleOf(c).filter(e => e.madeBy === 'research').slice(0, 4).forEach(e => npcPortrait(c, e.name, true));

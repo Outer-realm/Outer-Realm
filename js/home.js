@@ -67,10 +67,31 @@ function topNavHTML(active) {
 const allGames = () => Object.values(S.campaigns).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 const gameKind = c => c.mode === 'companion' ? 'Companion' : c.mode === 'mp' ? 'Multiplayer' : 'Single player';
 const turnsOf = c => arr(c.messages).filter(m => m.role === 'player' && !m.hidden).length;
+/* One cover per game, fixed the first time the game is seen and kept in the campaign itself, so every device
+   shows the same picture and no page load ever asks for a new one. A game that already has pictures keeps
+   its newest one as the cover; a brand-new game gets an establishing shot of its setting. */
+function ensureCover(c) {
+  if (!c || S.settings.image.mode === 'off' || c.mode === 'companion') return null;
+  if (c.cover && c.cover.prompt) return c.cover;
+  const m = [...arr(c.messages)].reverse().find(x => x.image);
+  const g = arr(c.gallery).find(x => x.kind === 'place') || arr(c.gallery)[0];
+  const src = m?.image || g;
+  if (src && src.prompt) {
+    c.cover = { ...src, kind: 'cover' };
+    c.cover.k = src.k || localKeyFor(c.cover, c);   /* the key it was painted under, frozen */
+  } else {
+    const seed = 10000 + (parseInt(hashStr(String(c.id || c.title || 'cover')).slice(0, 6), 16) % 90000);
+    const shot = String(c.premise || '').split('.')[0].slice(0, 220);
+    c.cover = { prompt: [c.title, c.genre, shot, 'wide establishing shot of the setting, no people in the foreground, no text'].filter(Boolean).join(', ').slice(0, 900), seed, kind: 'cover' };
+    c.cover.k = localKeyFor(c.cover, c);
+  }
+  touch(c); scheduleSync();
+  return c.cover;
+}
 function coverOf(c) {
   if (S.settings.image.mode === 'off') return '';
-  const m = [...arr(c.messages)].reverse().find(x => x.image); if (m) return imageUrl(m.image, c);
-  const g = arr(c.gallery).find(x => x.kind === 'place') || arr(c.gallery)[0]; return g ? imageUrl(g, c) : '';
+  const cover = ensureCover(c);
+  return cover ? imageUrl(cover, c) : '';
 }
 const portraitOf = (ch, c) => ch?.portrait && S.settings.image.mode !== 'off' ? imageUrl(ch.portrait, c) : '';
 const imgTag = (src, cls = '', alt = '') => src ? `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" onerror="this.style.display='none'">` : '';
@@ -205,7 +226,7 @@ function forgeUiUrl() {
   return helper.replace(/:7861(\/|$)/, ':7860$1') || 'http://127.0.0.1:7860';
 }
 /* ---------- painting straight through the helper (works on a phone too) ---------- */
-const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', saved: '', used: null, cfg: null, samplers: null, samplersAsked: false, schedulers: null, models: null, modelsAsked: false };
+const FORGE_PAINT = { busy: false, pct: 0, img: '', err: '', prompt: '', drive: null, used: null, cfg: null, samplers: null, samplersAsked: false, schedulers: null, models: null, modelsAsked: false };
 /* "RealVisXL_V5.0_Lightning_fp16.safetensors [a1b2c3d4]" -> the part a person reads */
 const shortModel = n => String(n || '').replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\.(safetensors|ckpt|pt|pth)$/i, '');
 const FORGE_SAMPLERS_FALLBACK = FORGE_SAMPLER_NAMES;
@@ -327,8 +348,8 @@ function forgePaintOutHTML() {
     const u = FORGE_PAINT.used || {};
     return `<div style="margin-top:12px"><img src="${esc(FORGE_PAINT.img)}" alt="Painted picture" style="max-width:100%;border-radius:12px">
       <p class="hint">${u.model ? esc(shortModel(u.model)) + ' · ' : ''}seed ${esc(String(u.seed ?? '?'))} · ${esc(String(u.steps ?? '?'))} steps · CFG ${esc(String(u.cfg ?? '?'))} · ${esc(String(u.sampler || '') + (u.scheduler ? ' · ' + u.scheduler : ''))} · ${esc(String(u.width ?? '?'))}×${esc(String(u.height ?? '?'))}${u.hires ? ' · hires ×1.5' : ''}</p>
-      <p class="hint">${FORGE_PAINT.saved ? `Saved on the PC: <code>pictures\\${esc(FORGE_PAINT.saved.split(',')[0].trim())}</code>${FORGE_PAINT.count > 1 ? ` and ${FORGE_PAINT.count - 1} more in the same folder` : ''}` : 'Not saved on the PC — the helper needs restarting (close its window and run Start Outer Realm again).'}</p>
-      ${FORGE_PAINT.count > 1 ? `<p class="hint">${FORGE_PAINT.count} pictures — the first one is shown; all of them are in <code>pictures</code>.</p>` : ''}
+      ${FORGE_PAINT.drive?.off ? `<p class="hint">Google Drive is off, so this picture lives only in this tab. Download it, or turn on Settings → Images → Save pictures to Google Drive, to keep it.</p>` : FORGE_PAINT.drive?.sent ? `<p class="hint">Saved to Google Drive, sealed with your vault.${FORGE_PAINT.count > 1 ? ` All ${FORGE_PAINT.drive.sent} of them.` : ''}</p>` : ''}
+      ${FORGE_PAINT.count > 1 ? `<p class="hint">${FORGE_PAINT.count} pictures — the first one is shown; every one goes to Drive.</p>` : ''}
       <p class="hint"><a href="${esc(FORGE_PAINT.img)}" download="forge-picture.png">Download this picture</a></p></div>`;
   }
   return '';
@@ -338,7 +359,7 @@ function forgePaintHTML() {
   const cfg = forgeCfg();
   return `<div class="card" id="forgePaintCard" style="max-width:760px;margin-top:16px">
     <b>Paint a picture from here</b>
-    <p class="hint" style="color:var(--ink)">Prompt, negative prompt and settings, sent straight to Forge through the helper on your PC — so the same panel works from your phone over Tailscale and when Forge's own window is buried. Pictures are also saved in <code>pictures</code> next to the helper. Helper: <code>${esc(forgeUrl())}</code></p>
+    <p class="hint" style="color:var(--ink)">Prompt, negative prompt and settings, sent straight to Forge through the helper on your PC — so the same panel works from your phone over Tailscale and when Forge's own window is buried. Every picture is saved to Google Drive, sealed like the rest; nothing is kept on your PC or phone. Helper: <code>${esc(forgeUrl())}</code></p>
     <label class="f"><span>Prompt — what should it show?</span><textarea id="forgePaintPrompt" rows="3" placeholder="e.g. a rain-soaked market street at dusk, lanterns, people in cloaks">${esc(FORGE_PAINT.prompt)}</textarea></label>
     <label class="f"><span>Negative prompt — what to keep out</span><textarea id="forgePaintNeg" rows="2" placeholder="e.g. daylight, modern clothing, crowds">${esc(cfg.neg)}</textarea></label>
     <div class="row wrap" style="gap:8px;align-items:center;margin-bottom:4px">
@@ -362,7 +383,7 @@ function forgePaintHTML() {
       <label class="f" style="width:110px"><span>Batch count</span><input type="number" id="forgePaintBatch" min="1" max="8" value="${esc(String(cfg.batch || 1))}"></label>
     </div>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="forgePaintHires" ${cfg.hires ? 'checked' : ''}><span>Hires fix — paint again 1.5× larger for clean detail (about twice as slow)</span></label>
-    <p class="hint" style="margin:2px 0 0">Batch count paints that many pictures in a row; every one is saved in <code>pictures</code>, the first is shown here.</p>
+    <p class="hint" style="margin:2px 0 0">Batch count paints that many pictures in a row; every one is saved to Drive, the first is shown here.</p>
     <div class="row wrap" style="gap:8px;align-items:center;margin-top:10px">
       <button class="btn gold" data-act="forgepaint" ${FORGE_PAINT.busy ? 'disabled' : ''}>${FORGE_PAINT.busy ? 'Painting…' : 'Paint'}</button>
       ${FORGE_PAINT.img ? `<button class="btn sm ghost" data-act="forgepaintclear">Clear</button>` : ''}
@@ -390,7 +411,7 @@ async function forgePaint() {
   const body = forgePaintBody(cfg, prompt);
   FORGE_PAINT.used = { seed: body.seed, steps: body.steps, cfg: body.cfg_scale, sampler: body.sampler_name, scheduler: forgeScheduleLabel(body.scheduler), width: body.width, height: body.height, model: body.override_settings?.sd_model_checkpoint || '', batch: body.n_iter, hires: !!body.enable_hr };
   FORGE_PAINT.count = 0;
-  FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.saved = '';
+  FORGE_PAINT.busy = true; FORGE_PAINT.pct = 0; FORGE_PAINT.err = ''; FORGE_PAINT.prompt = prompt; FORGE_PAINT.drive = null;
   const redraw = () => { const c = $('#forgePaintCard'); if (c) c.outerHTML = forgePaintHTML(); };
   redraw();
   const poll = setInterval(async () => {
@@ -404,12 +425,22 @@ async function forgePaint() {
   try {
     const r = await fetch(forgeUrl() + '/sdapi/v1/txt2img', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`Forge answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 160)}`);
-    FORGE_PAINT.saved = String(r.headers.get('X-Ironquill-Saved') || '').trim();   /* the helper writes it next to itself */
     const j = await r.json();
-    const b64 = arr(j.images)[0];
-    if (!b64) throw new Error('Forge sent the picture back empty.');
-    FORGE_PAINT.count = arr(j.images).length;
-    FORGE_PAINT.img = String(b64).startsWith('data:') ? b64 : 'data:image/png;base64,' + b64;
+    const pics = arr(j.images).filter(x => typeof x === 'string' && x);
+    if (!pics.length) throw new Error('Forge sent the picture back empty.');
+    FORGE_PAINT.count = pics.length;
+    FORGE_PAINT.img = pics[0].startsWith('data:') ? pics[0] : 'data:image/png;base64,' + pics[0];
+    /* Every picture goes to Drive, sealed with the vault like the story's own pictures; none is written to
+       this device, so while the upload is in flight this tab is the only place holding it. */
+    const place = S.settings.image.driveSave !== false && Drive.configured();
+    FORGE_PAINT.drive = { sent: 0, off: !place };
+    for (let i = 0; i < pics.length; i++) {
+      const blob = dataUrlBlob(pics[i].startsWith('data:') ? pics[i] : 'data:image/png;base64,' + pics[i]);
+      if (!blob) continue;
+      const k = 'forge-' + hashStr([prompt, body.negative_prompt || '', body.seed, body.width, body.height, body.steps, body.cfg_scale, body.sampler_name, body.override_settings?.sd_model_checkpoint || '', i].join('|'));
+      await IDB.put(k, blob);
+      if (place) { DriveImg.queue(k); FORGE_PAINT.drive.sent++; }
+    }
   } catch (e) {
     FORGE_PAINT.err = /Failed to fetch|NetworkError|load failed/i.test(String(e.message))
       ? `Couldn't reach the helper at ${forgeUrl()}. Is the Outer Realm helper window open on the PC?`

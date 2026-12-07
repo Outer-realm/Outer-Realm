@@ -2,7 +2,7 @@
 # Runs on your PC next to Forge. Uses only Python's standard library, so it runs with the Python
 # bundled inside Forge. It does three jobs for the Ironquill website:
 #   1. Pictures: passes requests through to Forge (port 7860), adds the CORS header Forge leaves out, and
-#                writes every picture painted through it into the "pictures" folder next to this file.
+#                never writes pictures to this PC: the app sends them to Drive, sealed, from any device.
 #   2. Search:   /iq/search?q=...  -> SearXNG on this PC if it's running (port 8888),
 #                otherwise DuckDuckGo, otherwise Wikipedia.
 #   3. Reading:  /iq/read?url=...  -> the readable text of one web page (private/local addresses refused).
@@ -664,9 +664,11 @@ class Helper(http.server.BaseHTTPRequestHandler):
             code, data, ctype = e.code, e.read(), e.headers.get('Content-Type', 'text/plain')
         except Exception as e:
             code, data, ctype = 502, ('Forge is not running or not ready yet: %s' % e).encode(), 'text/plain'
+        # Pictures are never written to this PC: the app puts them in Drive, sealed. Set IQ_SAVE_PICTURES=1
+        # before starting the helper if you still want a copy in <helper>/pictures.
         saved = []
-        if method == 'POST' and code == 200 and self.path.startswith('/sdapi/v1/txt2img'):
-            saved = save_pictures(data, body)   # keep a copy on this PC, whichever device asked for the picture
+        if os.environ.get('IQ_SAVE_PICTURES') == '1' and method == 'POST' and code == 200 and self.path.startswith('/sdapi/v1/txt2img'):
+            saved = save_pictures(data, body)
         self.reply(code, data, ctype, {'X-Ironquill-Saved': ', '.join(saved)} if saved else None)
 
     def do_GET(self):
