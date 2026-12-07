@@ -314,6 +314,14 @@ async function restartEngine() {
   tick();
 }
 const LOCAL = { url: {}, fail: {}, jobs: {}, queue: [], running: false, found: false };
+/* picture key -> the picture itself, so an upload can mark it as saved (bounded: only the recent ones matter) */
+const PIC_SPECS = new Map();
+const PIC_SPEC_MAX = 200;
+function picRemember(k, img) {
+  if (!k || !img) return;
+  PIC_SPECS.delete(k); PIC_SPECS.set(k, img);
+  while (PIC_SPECS.size > PIC_SPEC_MAX) PIC_SPECS.delete(PIC_SPECS.keys().next().value);
+}
 function hashStr(s) { let h1 = 0x811c9dc5, h2 = 0x9e3779b1; for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 16777619); h2 = Math.imul(h2 ^ ch, 2246822507); } return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16); }
 /* ---------- no picture is kept on this device ----------
    Every picture belongs in Drive, sealed with the vault like the rest. This device holds the last few in
@@ -382,8 +390,9 @@ function forgeJob(prompt, seed, c, neg = '', ref = null, subject = null, model =
 }
 const localPH = k => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"><desc>${k}</desc></svg>`);
 const localFailURL = k => 'data:,fail-' + k;
-function localImageUrl(prompt, seed, c, neg = '', ref = null, subject = null, model = '', forced = '') {
+function localImageUrl(prompt, seed, c, neg = '', ref = null, subject = null, model = '', forced = '', spec = null) {
   const job = forgeJob(prompt, seed, c, neg, ref, subject, model, forced);
+  job.spec = spec || null;   /* the picture itself, so its saved flag can be set once it is safely in Drive */
   /* which game this picture belongs to, so Drive can file it in that game's own Photos folder */
   job.ctx = c && c.id ? { id: c.id, folder: c.driveFolder || '', title: c.title || 'Adventure' } : null;
   if (LOCAL.url[job.k]) return LOCAL.url[job.k];
@@ -453,16 +462,18 @@ async function pumpLocal() {
       LOCAL.cur = job; const t0 = Date.now(); paintHudUpdate();
       try {
         let blob = await IDB.get(job.k);
-        if (!blob) { blob = await DriveImg.get(job.k); if (blob) IDB.put(job.k, blob); }
-        if (!blob && job.alt) { blob = await IDB.get(job.alt) || await DriveImg.get(job.alt); if (blob) IDB.put(job.k, blob); }
+        if (!blob) { blob = await DriveImg.get(job.k); if (blob) { IDB.put(job.k, blob); if (job.spec) job.spec.kd = true; } }
+        if (!blob && job.alt) { blob = await IDB.get(job.alt) || await DriveImg.get(job.alt); if (blob) { IDB.put(job.k, blob); if (job.spec) job.spec.kd = true; } }
         if (!blob) {
           /* Before painting a second copy, give a freshly opened page the moment it needs to get its Drive
              token back, then look again: the copy in Drive is the picture. */
           await onceWaitForDrive();
           blob = (await DriveImg.get(job.k)) || (job.alt ? await DriveImg.get(job.alt) : null);
-          if (blob) IDB.put(job.k, blob);
+          if (blob) { IDB.put(job.k, blob); if (job.spec) job.spec.kd = true; }
         }
-        if (!blob && driveHold()) {
+        /* Only a picture that was saved before is held while Drive is signed out. A brand-new one is painted:
+           nothing else could show it, and it uploads as soon as the sign-in comes back. */
+        if (!blob && driveHold() && (!job.spec || job.spec.kd)) {
           /* never paint a second copy over one that is already in Drive */
           LOCAL.fail[job.k] = 'Saved in Google Drive. Sign in to Drive (Sync) to see this picture.';
           (LOCAL.failAt = LOCAL.failAt || {})[job.k] = Date.now();
@@ -837,6 +848,31 @@ function localKeyFor(img, c, subject = null, ref = null) {
   const neg = String(img.neg || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   return forgeJob(prompt, img.seed || 1, c, neg, ref, subject, img.model).k;
 }
+/* What a picture's key is made from: the words, the seed, the negative and the model. */
+const picSig = img => hashStr([img.prompt || '', img.seed || 1, img.neg || '', img.model || '', img.subj ? JSON.stringify(img.subj) : ''].join('|'));
+/* The store key a picture is painted under, pinned on the picture itself the first time it is asked for, so
+   every device and every later change of model or art style looks for the same file in Drive. The pin only
+   lasts while the picture's own words, seed, negative and model stay the same: editing a prompt or re-rolling
+   a seed clears it, which is what makes a new picture instead of handing back the old one. */
+function picKey(img, c, subject = null, ref = null) {
+  const sig = picSig(img);
+  let wrote = false;
+  if (img.k && img.ksig && img.ksig !== sig) { img.k = ''; delete img.kd; wrote = true; }   /* edited or re-rolled */
+  if (!img.k) { img.k = localKeyFor(img, c, subject, ref); wrote = true; }
+  else if (!img.ksig) { img.kd = true; wrote = true; }   /* a key from an older build: that picture was saved before */
+  if (img.ksig !== sig) { img.ksig = sig; wrote = true; }
+  picRemember(img.k, img);
+  /* The pin is written down the moment it is made, so a reload after changing the model or the art style still
+     looks for this picture instead of painting a new one. */
+  if (wrote) {
+    try {
+      if (c && S.campaigns && S.campaigns[c.id] === c) touch(c); else if (typeof saveCampaigns === 'function') saveCampaigns();
+      if (typeof savePals === 'function') savePals(false);
+      if (typeof scheduleSync === 'function') scheduleSync();
+    } catch {}
+  }
+  return img.k;
+}
 function imageUrl(img, c) {
   const s = S.settings.image;
   const style = ((c && c.artStyle) || s.style || '').trim();
@@ -847,10 +883,11 @@ function imageUrl(img, c) {
   const ref = s.refPhotos !== false && img.subj && typeof subjRef === 'function' ? subjRef(img.subj) : null;
   /* A picture's key is fixed the first time it is shown, and then kept on the picture itself (and so in the
      saved game). Every device, and every later change of model, steps or art style, looks for the same file in
-     Drive instead of painting a second one. */
-  if (!img.k && s.mode === 'local') img.k = localKeyFor(img, c, subject, ref);
+     Drive instead of painting a second one. Editing this picture's prompt or re-rolling its seed clears the
+     pin, so that really does make a new picture. */
+  if (s.mode === 'local') picKey(img, c, subject, ref);
   /* the local painter adds the standing extra itself, so the picture store key stays tied to the picture's own prompt */
-  if (s.mode === 'local') return localImageUrl(prompt, img.seed || 1, c, neg, ref, subject, img.model, img.k);
+  if (s.mode === 'local') return localImageUrl(prompt, img.seed || 1, c, neg, ref, subject, img.model, img.k, img);
   /* online services take the standing additions in the request itself */
   const fullPrompt = img.prompt && picLook() ? `${prompt}, ${picLook()}`.slice(0, 2000) : prompt;
   const fullNeg = [neg, picAvoid()].filter(Boolean).join(', ').slice(0, 700);
@@ -1212,7 +1249,7 @@ const DriveImg = {
       for (const item of this.pending()) {
         const k = typeof item === 'string' ? item : item.k; const ctx = typeof item === 'string' ? null : item.ctx;
         const blob = await IDB.get(k);
-        if (blob) { try { await this.upload(k, blob, ctx); await IDB.dropLegacy(k); } catch (e) { console.warn('Drive picture upload failed', e); break; } }
+        if (blob) { try { await this.upload(k, blob, ctx); const sp = PIC_SPECS.get(k); if (sp) sp.kd = true; await IDB.dropLegacy(k); } catch (e) { console.warn('Drive picture upload failed', e); break; } }
         LS.set('iq.imgPending', this.pending().filter(x => x !== item));
       }
     } finally { this.busy = false; }

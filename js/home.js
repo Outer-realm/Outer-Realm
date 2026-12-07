@@ -77,14 +77,16 @@ function ensureCover(c) {
   const g = arr(c.gallery).find(x => x.kind === 'place') || arr(c.gallery)[0];
   const src = m?.image || g;
   if (src && src.prompt) {
-    c.cover = { ...src, kind: 'cover' };
-    c.cover.k = src.k || localKeyFor(c.cover, c);   /* the key it was painted under, frozen */
+    c.cover = { ...src, kind: 'cover' };   /* the picture it already has, frozen as it is */
   } else {
     const seed = 10000 + (parseInt(hashStr(String(c.id || c.title || 'cover')).slice(0, 6), 16) % 90000);
     const shot = String(c.premise || '').split('.')[0].slice(0, 220);
     c.cover = { prompt: [c.title, c.genre, shot, 'wide establishing shot of the setting, no people in the foreground, no text'].filter(Boolean).join(', ').slice(0, 900), seed, kind: 'cover' };
-    c.cover.k = localKeyFor(c.cover, c);
   }
+  /* the key it was painted under, or one worked out now, pinned on the cover */
+  const subj = c.cover.subj && typeof subjChar === 'function' ? subjChar(c.cover.subj) : null;
+  const ref = S.settings.image.refPhotos !== false && c.cover.subj && typeof subjRef === 'function' ? subjRef(c.cover.subj) : null;
+  picKey(c.cover, c, subj, ref);
   touch(c); scheduleSync();
   return c.cover;
 }
